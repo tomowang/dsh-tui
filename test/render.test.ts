@@ -775,6 +775,52 @@ describe('formatEvent — goal/change', () => {
   })
 })
 
+describe('formatEvent — system updates & retries', () => {
+  it('suppresses the initial turn-1/step-1 reset system prompt and renders incremental updates', () => {
+    const initial = formatEvent(event('system/message', {
+      turn: 1,
+      step: 1,
+      message: {
+        role: 'system',
+        content: [{ type: 'text', text: 'base prompt' }],
+        source: { kind: 'system-prompt', reset: true, sections: [{ name: 'persona', state: 'active', order: 0, contentIndex: 0 }] },
+      },
+    }), { replay: false })
+    expect(initial).toBeUndefined()
+
+    const update = formatEvent(event('system/message', {
+      turn: 2,
+      step: 1,
+      message: {
+        role: 'system',
+        content: [{ type: 'text', text: 'plan rules' }],
+        source: {
+          kind: 'system-prompt',
+          sections: [
+            { name: 'plan-mode', state: 'active', order: 1, contentIndex: 0 },
+            { name: 'tool:edit', state: 'retired' },
+          ],
+        },
+      },
+    }), { replay: false })
+    expect(update).toContain('system › plan-mode, -tool:edit')
+  })
+
+  it('renders llm/retry events with attempt count, code, and backoff delay', () => {
+    const line = formatEvent(event('llm/retry', {
+      turn: 1,
+      step: 2,
+      provider: 'deepseek',
+      mode: 'normal',
+      retry: 2,
+      maxRetries: 5,
+      delayMs: 1500,
+      failure: { code: 'RATE_LIMITED', message: '429 Too Many Requests' },
+    }), { replay: false })
+    expect(line).toContain('retry #2/5 (RATE_LIMITED) in 1.5s')
+  })
+})
+
 describe('formatEvent — unhandled types', () => {
   it('falls through to undefined for a merge-extensible type this viewer does not present', () => {
     const line = formatEvent(event('todo/write', { todos: [] }), { replay: false })

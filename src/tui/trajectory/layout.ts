@@ -7,8 +7,10 @@
  * @module @tomowang/dsh-tui/tui/trajectory/layout
  */
 
+import type {} from '@deepseek-ai/dsh-compaction'
+import type {} from '@deepseek-ai/dsh-llm-retry'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { contextSourceLabel, reasoningOf, textOf, truncate } from '../../render.js'
+import { contextSourceLabel, reasoningOf, systemPromptUpdateLabel, textOf, truncate } from '../../render.js'
 import type { TrajectoryRecordKind, TrajectoryRow } from './types.js'
 
 const LABEL_LIMIT = 100
@@ -71,6 +73,7 @@ export function buildTrajectoryRows(
   const openTurnRows = new Map<number, TurnRowDraft>()
   let currentTurn = 0
   let currentStep = 0
+  let previousTools: Set<string> | undefined
 
   for (const event of events) {
     switch (event.type) {
@@ -225,8 +228,19 @@ export function buildTrajectoryRows(
         break
       }
       case 'request/header': {
+        const currentTools = new Set((event.data.header.tools ?? []).map(tool => tool.name))
+        const added = previousTools === undefined ? [] : [...currentTools].filter(name => !previousTools!.has(name))
+        const removed = previousTools === undefined ? [] : [...previousTools].filter(name => !currentTools.has(name))
+        previousTools = currentTools
         if (event.data.reason === 'initial') break
-        const label = `config ${event.data.reason} updated`
+        const deltaParts: string[] = []
+        if (added.length > 0) deltaParts.push(`+${added.join(', +')}`)
+        if (removed.length > 0) deltaParts.push(`-${removed.join(', -')}`)
+        const deltaSuffix = deltaParts.length === 0 ? '' : ` (${truncate(deltaParts.join(', '), 60)})`
+        const label = `config ${event.data.reason} updated${deltaSuffix}`
+        const payload = added.length === 0 && removed.length === 0
+          ? JSON.stringify(event.data.header, null, 2)
+          : JSON.stringify({ toolChanges: { added, removed }, header: event.data.header }, null, 2)
         const record: RecordDraft = {
           id: `${event.seq}`,
           kind: 'header',
@@ -238,8 +252,89 @@ export function buildTrajectoryRows(
           label,
           isError: false,
           summary: label,
-          payload: JSON.stringify(event.data.header, null, 2),
+          payload,
           result: undefined,
+          reasoning: undefined,
+          source: undefined,
+          toolName: undefined,
+        }
+        rows.push({ kind: 'record', record })
+        break
+      }
+      case 'system/message': {
+        const isInitial = event.data.turn <= 1 && event.data.step <= 1 && event.data.message.source.reset === true
+        const sectionSummary = systemPromptUpdateLabel(event.data.message.source)
+        const label = isInitial ? `system · initial (${sectionSummary})` : `system · ${sectionSummary}`
+        const text = textOf(event.data.message.content)
+        const record: RecordDraft = {
+          id: `${event.seq}`,
+          kind: 'context',
+          turn: event.data.turn,
+          step: event.data.step,
+          seq: event.seq,
+          startedAt: event.time,
+          completedAt: undefined,
+          label: truncate(label, LABEL_LIMIT),
+          isError: false,
+          summary: label,
+          payload: text === '' ? undefined : text,
+          result: undefined,
+          reasoning: undefined,
+          source: event.data.message.source,
+          toolName: undefined,
+        }
+        rows.push({ kind: 'record', record })
+        break
+      }
+      case 'compaction/summary': {
+        const count = event.data.shadowedSeqs.length
+        const tokens = event.data.shadowedTokenCount
+        const label = `compacted ${count} items (~${tokens} tok)`
+        const summaryText = textOf(event.data.summary)
+        const record: RecordDraft = {
+          id: `${event.seq}`,
+          kind: 'context',
+          turn: currentTurn,
+          step: currentStep,
+          seq: event.seq,
+          startedAt: event.time,
+          completedAt: event.time,
+          label,
+          isError: false,
+          summary: `${label} via ${event.data.provider}/${event.data.model}`,
+          payload: summaryText === '' ? undefined : summaryText,
+          result: undefined,
+          reasoning: undefined,
+          source: {
+            kind: 'compaction',
+            provider: event.data.provider,
+            model: event.data.model,
+            shadowedCount: count,
+            shadowedTokenCount: tokens,
+          },
+          toolName: undefined,
+        }
+        rows.push({ kind: 'record', record })
+        break
+      }
+      case 'llm/retry': {
+        const { retry, delayMs, failure, provider } = event.data
+        const maxSuffix = event.data.mode === 'normal' ? `/${event.data.maxRetries}` : ''
+        const delaySec = (delayMs / 1000).toFixed(1)
+        const label = `retry #${retry}${maxSuffix} · ${failure.code} (${delaySec}s)`
+        const record: RecordDraft = {
+          id: `${event.seq}`,
+          kind: 'header',
+          turn: event.data.turn,
+          step: event.data.step,
+          seq: event.seq,
+          startedAt: event.time,
+          completedAt: undefined,
+          label,
+          isError: true,
+          summary: `${label} — ${failure.message}`,
+          payload: JSON.stringify({ provider, retry, delayMs, failure }, null, 2),
+          result: `${failure.code}: ${failure.message}`,
           reasoning: undefined,
           source: undefined,
           toolName: undefined,

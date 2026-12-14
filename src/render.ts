@@ -6,7 +6,8 @@
  */
 
 import { diffLines } from 'diff'
-import type { ToolCallId, ContentBlock, MessageSource } from '@deepseek-ai/dsh-llm'
+import type { ToolCallId, ContentBlock, MessageSource, SystemPromptMessageSource } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-llm-retry'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { FileDiff, ToolCallView, ToolDefinition, ToolResult, ToolResultView } from '@deepseek-ai/dsh-tools'
 import { renderMarkdown } from './markdown.js'
@@ -407,6 +408,22 @@ export function contextSourceLabel(source: MessageSource): string {
 }
 
 /**
+ * One-line summary of which system-prompt sources a `system/message` updated
+ * or retired (shared by `formatEvent` and `/trajectory`).
+ */
+export function systemPromptUpdateLabel(source: SystemPromptMessageSource): string {
+  const sections = source.sections
+  if (sections === undefined || sections.length === 0) {
+    return source.reset === true ? 'reset' : 'updated'
+  }
+  if (source.reset === true) {
+    return `reset (${sections.length} section${sections.length === 1 ? '' : 's'})`
+  }
+  const names = sections.map(section => (section.state === 'retired' ? `-${section.name}` : section.name))
+  return truncate(names.join(', '), 80)
+}
+
+/**
  * Format one durable session event as a terminal line, or `undefined` for
  * events this viewer does not present. Unknown event types are silently
  * skipped: the log's vocabulary is merge-extensible and a transcript viewer
@@ -467,6 +484,21 @@ export function formatEvent(event: SessionEvent, options: RenderOptions): string
     }
     case 'compaction/end': {
       return event.data.error === undefined ? undefined : `${red('✖')} compaction: ${event.data.error}`
+    }
+    case 'system/message': {
+      // Skip the initial turn-1/step-1 system prompt so ordinary chats stay
+      // uncluttered; render subsequent incremental updates or post-compaction
+      // resets as a single dim context line.
+      if (event.data.turn <= 1 && event.data.step <= 1 && event.data.message.source.reset === true) {
+        return undefined
+      }
+      return dim(`⊕ system › ${systemPromptUpdateLabel(event.data.message.source)}`)
+    }
+    case 'llm/retry': {
+      const { retry, delayMs, failure } = event.data
+      const maxSuffix = event.data.mode === 'normal' ? `/${event.data.maxRetries}` : ''
+      const delaySec = (delayMs / 1000).toFixed(1)
+      return `${yellow('↻')} ${dim(`retry #${retry}${maxSuffix} (${failure.code}) in ${delaySec}s`)}`
     }
     case 'goal/change':
       // The durable goal ledger, one line per mutation — the web portal

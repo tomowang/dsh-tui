@@ -221,4 +221,58 @@ describe('buildTrajectoryRows', () => {
     expect(turn1Rows[0].kind).toBe('record')
     expect(turn1Rows[1]).toMatchObject({ kind: 'collapsed', turn: 1, count: 2 })
   })
+
+  it('records system updates, tool deltas on request/header, compaction summaries, and llm retries', () => {
+    const rows = buildTrajectoryRows(
+      [
+        event('turn/start', 1, { turn: 1 }),
+        event('request/header', 2, { reason: 'initial', header: { config: {}, tools: [{ name: 'read' }, { name: 'edit' }] } }),
+        event('system/message', 3, {
+          turn: 1,
+          step: 1,
+          message: {
+            role: 'system',
+            content: [{ type: 'text', text: 'Initial prompt' }],
+            source: { kind: 'system-prompt', reset: true, sections: [{ name: 'persona', state: 'active', order: 0, contentIndex: 0 }] },
+          },
+        }),
+        event('request/header', 4, { reason: 'tools', header: { config: {}, tools: [{ name: 'read' }, { name: 'exit_plan_mode' }] } }),
+        event('compaction/summary', 5, {
+          compactionId: 'c1',
+          summary: [{ type: 'text', text: '## Summary\nKept key decisions.' }],
+          shadowedRange: { start: 0, end: 3 },
+          shadowedSeqs: [1, 2, 3],
+          shadowedTokenCount: 4200,
+          provider: 'deepseek',
+          model: 'deepseek-chat',
+        }),
+        event('llm/retry', 6, {
+          turn: 1,
+          step: 2,
+          provider: 'deepseek',
+          mode: 'normal',
+          retry: 1,
+          maxRetries: 3,
+          delayMs: 2000,
+          failure: { code: 'INVALID_TOOL_ARGUMENTS', message: 'bad JSON' },
+        }),
+      ],
+      new Set(),
+    )
+
+    const records = recordRows(rows).map(r => r.record)
+    const systemRow = records.find(r => r.label.startsWith('system · initial'))
+    expect(systemRow?.payload).toBe('Initial prompt')
+
+    const headerRow = records.find(r => r.kind === 'header' && r.label.includes('config tools updated'))
+    expect(headerRow?.label).toContain('+exit_plan_mode')
+    expect(headerRow?.label).toContain('-edit')
+
+    const compactionRow = records.find(r => r.label.startsWith('compacted 3 items'))
+    expect(compactionRow?.payload).toBe('## Summary\nKept key decisions.')
+
+    const retryRow = records.find(r => r.label.startsWith('retry #1/3'))
+    expect(retryRow?.isError).toBe(true)
+    expect(retryRow?.result).toBe('INVALID_TOOL_ARGUMENTS: bad JSON')
+  })
 })
