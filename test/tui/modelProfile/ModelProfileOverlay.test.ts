@@ -347,4 +347,40 @@ describe('ModelProfileOverlay models editor', () => {
 
     expect(actions.clearModelProfileError).toHaveBeenCalledTimes(1)
   })
+
+  it('reorders models with J/K and toggles clearApiKey with Ctrl+X', () => {
+    const actions = stubActions()
+    const { overlay } = openWith(actions, {
+      view: 'form',
+      draft: {
+        ...draft(),
+        models: [{ id: 'first' }, { id: 'second' }, { id: 'third' }],
+      },
+      formKey: 2,
+    })
+
+    // Move to API key field (displayName=0, api=1, baseURL=2, apiKey=3) and press Ctrl+X
+    overlay.handleInput(TAB)
+    overlay.handleInput(TAB)
+    overlay.handleInput(TAB)
+    overlay.handleInput('\x18') // Ctrl+X
+    expect(overlay.render(80).some(line => line.includes('will clear on save'))).toBe(true)
+
+    // Move to Models row (4) and open models editor
+    overlay.handleInput(TAB)
+    overlay.handleInput(ENTER)
+    // Reorder: move 'first' (0) down to index 1 with J, then 'third' (2) up to index 1 with K
+    overlay.handleInput('J')
+    overlay.handleInput(DOWN)
+    overlay.handleInput('K')
+    overlay.handleInput(ESC)
+
+    // Save (row 5)
+    overlay.handleInput(TAB)
+    overlay.handleInput(ENTER)
+    expect(actions.saveProvider).toHaveBeenCalledWith(expect.objectContaining({
+      clearApiKey: true,
+      models: [{ id: 'second' }, { id: 'third' }, { id: 'first' }],
+    }))
+  })
 })

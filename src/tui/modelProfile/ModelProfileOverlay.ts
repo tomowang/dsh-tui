@@ -39,6 +39,7 @@ export class ModelProfileOverlay implements Component {
   private api: MiniTextFieldState = emptyMiniTextField()
   private baseURL: MiniTextFieldState = emptyMiniTextField()
   private apiKeyDraft: MiniTextFieldState = emptyMiniTextField()
+  private clearApiKey = false
   private models: ModelEntry[] = []
   private showModels = false
   private focused = 0
@@ -70,6 +71,7 @@ export class ModelProfileOverlay implements Component {
       this.api = emptyMiniTextField(draft.api)
       this.baseURL = emptyMiniTextField(draft.baseURL)
       this.apiKeyDraft = emptyMiniTextField('')
+      this.clearApiKey = false
       this.models = [...draft.models]
       this.showModels = false
       this.focused = 0
@@ -88,6 +90,7 @@ export class ModelProfileOverlay implements Component {
       api: this.api.value,
       baseURL: this.baseURL.value,
       apiKeyDraft: this.apiKeyDraft.value,
+      ...(this.clearApiKey && this.apiKeyDraft.value === '' ? { clearApiKey: true } : {}),
       models: this.models,
     }
   }
@@ -276,7 +279,11 @@ export class ModelProfileOverlay implements Component {
       displayName: 'Name',
       api: 'Protocol',
       baseURL: 'Base URL',
-      apiKey: draft.apiKeyConfigured ? 'API key (set — leave blank to keep)' : 'API key',
+      apiKey: this.clearApiKey
+        ? 'API key (will clear on save — ctrl+x to keep)'
+        : draft.apiKeyConfigured
+          ? 'API key (set — leave blank to keep, ctrl+x to clear)'
+          : 'API key',
     }
     const lines: string[] = [bold(secondary(draft.isNew ? 'Add provider' : `Edit ${draft.displayName || draft.route}`))]
     if (mp.error !== undefined) lines.push(errorColor(mp.error))
@@ -329,6 +336,11 @@ export class ModelProfileOverlay implements Component {
     }
     if (this.focused < textFields.length) {
       const field = textFields[this.focused]
+      if (field === 'apiKey' && draft.apiKeyConfigured && matchesKey(data, Key.ctrl('x'))) {
+        this.clearApiKey = !this.clearApiKey
+        if (this.clearApiKey) this.apiKeyDraft = emptyMiniTextField('')
+        return
+      }
       const fieldState: Record<TextField, MiniTextFieldState> = {
         route: this.route,
         displayName: this.displayName,
@@ -342,7 +354,10 @@ export class ModelProfileOverlay implements Component {
       else if (field === 'displayName') this.displayName = next
       else if (field === 'api') this.api = next
       else if (field === 'baseURL') this.baseURL = next
-      else this.apiKeyDraft = next
+      else {
+        this.apiKeyDraft = next
+        if (next.value !== '') this.clearApiKey = false
+      }
     }
   }
 
@@ -365,7 +380,7 @@ export class ModelProfileOverlay implements Component {
         for (const model of mp.discovered) lines.push(muted(`  ${model.id}${model.name === undefined ? '' : ` — ${model.name}`}`))
       }
     }
-    lines.push(muted('tab toggle list/input · ↑↓ select · x remove · g discover · esc back'))
+    lines.push(muted('tab toggle list/input · ↑↓ select · K/J reorder · x remove · g discover · esc back'))
     return lines
   }
 
@@ -405,6 +420,24 @@ export class ModelProfileOverlay implements Component {
       return
     }
     if (this.models.length === 0) return
+    if ((data === 'K' || matchesKey(data, Key.shift('up'))) && this.modelSelected > 0) {
+      const next = [...this.models]
+      const prev = next[this.modelSelected - 1]
+      next[this.modelSelected - 1] = next[this.modelSelected]
+      next[this.modelSelected] = prev
+      this.models = next
+      this.modelSelected -= 1
+      return
+    }
+    if ((data === 'J' || matchesKey(data, Key.shift('down'))) && this.modelSelected < this.models.length - 1) {
+      const next = [...this.models]
+      const after = next[this.modelSelected + 1]
+      next[this.modelSelected + 1] = next[this.modelSelected]
+      next[this.modelSelected] = after
+      this.models = next
+      this.modelSelected += 1
+      return
+    }
     if (matchesKey(data, Key.up)) {
       this.modelSelected = clampModelIndex(this.modelSelected - 1, this.models.length)
       return

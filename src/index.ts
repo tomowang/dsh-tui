@@ -691,7 +691,11 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
       ops.push({ op: 'set', path: [...path, 'apiKeyEnv'], value: apiKeyRef })
       ops.push({ op: 'set', path: [...path, 'models'], value: draft.models })
       await services.settings.mutate(ns, ops, draft.revision)
-      if (draft.apiKeyDraft !== '') await services.credentials.set(credentialRef(apiKeyRef), draft.apiKeyDraft)
+      if (draft.apiKeyDraft !== '') {
+        await services.credentials.set(credentialRef(apiKeyRef), draft.apiKeyDraft)
+      } else if (draft.clearApiKey === true) {
+        await services.credentials.unset(credentialRef(apiKeyRef))
+      }
       current.store.updateModelProfile({ view: 'list', draft: undefined, picker: undefined })
       await loadProviders()
     } catch (error) {

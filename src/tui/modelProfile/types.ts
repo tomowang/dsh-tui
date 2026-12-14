@@ -61,8 +61,10 @@ export interface ProviderDraft {
   readonly baseURL: string
   readonly apiKeyRef: string
   readonly apiKeyConfigured: boolean
-  /** Local-only plaintext key entered in this session; empty means "keep current". */
+  /** Local-only plaintext key entered in this session; empty means "keep current" unless `clearApiKey` is set. */
   readonly apiKeyDraft: string
+  /** When `true` (and `apiKeyDraft` is empty), delete the stored credential on save. */
+  readonly clearApiKey?: boolean
   readonly models: readonly ModelEntry[]
   readonly revision: number | undefined
 }
