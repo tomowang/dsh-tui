@@ -16,6 +16,7 @@ import type { SessionStatsProjection } from '@deepseek-ai/dsh-session-stats'
 import type { ContextBreakdownProjection, ContextPressureProjection, TokenUsageProjection } from '@deepseek-ai/dsh-token-meter'
 import type { DiscoveredModel, ProviderDraft, ProviderRow, ReasoningEffortOption } from './modelProfile/types.js'
 import type { PluginRow } from './plugins/types.js'
+import type { JobRow } from './jobs/types.js'
 import type { AgentPresetRow } from './agentPresets/types.js'
 import type { SubagentRow } from './agents/types.js'
 import type { SessionResumeRow } from './resume/types.js'
@@ -141,6 +142,7 @@ export type Overlay =
   | { readonly kind: 'toolCards' }
   | { readonly kind: 'context' }
   | { readonly kind: 'plugins'; readonly rows: readonly PluginRow[] }
+  | { readonly kind: 'jobs'; readonly rows: readonly JobRow[] }
   | { readonly kind: 'agentPresets'; readonly agentPresets: AgentPresetsOverlayState }
   | { readonly kind: 'resume'; readonly resume: ResumeOverlayState }
   | { readonly kind: 'approval'; readonly approval: ApprovalPromptState }
@@ -505,6 +507,11 @@ export class TuiStore {
   /** Open the `/plugins` loaded-plugin-tree overlay with a snapshotted row list. */
   openPlugins(rows: readonly PluginRow[]): void {
     this.set({ overlay: { kind: 'plugins', rows } })
+  }
+
+  /** Open (or refresh) the `/jobs` background-jobs overlay with a snapshotted row list. */
+  openJobs(rows: readonly JobRow[]): void {
+    this.set({ overlay: { kind: 'jobs', rows } })
   }
 
   /** Open the `/presets` overlay to a fresh, loading roster. */

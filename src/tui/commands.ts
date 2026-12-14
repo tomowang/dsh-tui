@@ -19,6 +19,7 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { command: '/tools', description: 'Browse and expand tool cards' },
   { command: '/context', description: 'Show context window usage' },
   { command: '/plugins', description: 'Show the loaded plugin tree' },
+  { command: '/jobs', description: 'Show background jobs for this session' },
   { command: '/presets', description: 'Show and switch agent presets (only while the session is blank)' },
   { command: '/goal', description: 'Set or view the long-running goal: /goal <objective> | clear | edit <objective> | pause | resume' },
   { command: '/plan', description: 'Enter plan mode, optionally with a message; /plan off to leave' },
@@ -192,6 +193,9 @@ export function runSlashCommand(command: string, actions: TuiActions): void {
       return
     case '/plugins':
       actions.openPlugins()
+      return
+    case '/jobs':
+      actions.openJobs()
       return
     case '/presets':
       actions.openAgentPresets()

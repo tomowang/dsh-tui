@@ -66,6 +66,9 @@ importers:
       '@deepseek-ai/dsh-goal':
         specifier: ^0.3.0-rc.2
         version: 0.3.0-rc.2(3906de71aad79255c83ae721259247be)
+      '@deepseek-ai/dsh-jobs':
+        specifier: ^0.3.0-rc.2
+        version: 0.3.0-rc.2(66b53a28bc8366b9437ec5aaf52f8da9)
       '@deepseek-ai/dsh-latest-reminder':
         specifier: ^0.3.0-rc.2
         version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-agent@0.3.0-rc.2(f6a0fc69df0429ffb550f1ecd0721874))(@deepseek-ai/dsh-llm@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-error@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)))

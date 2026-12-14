@@ -25,7 +25,7 @@ An open-source terminal front door for [DeepSeek Harness](https://github.com/dee
 - **Stats line** — turn/step counts, LLM/tool wall time, TTFT and decode tok/s, cache-hit %, billed tokens, and a compact context-usage summary; sections hide themselves until there's data.
 - **`/model` provider management** — switch the active model (and reasoning effort, for reasoning-capable models) live mid-session and as the default for new sessions, and add, edit, or delete custom LLM providers (route, base URL, API key, model discovery) without leaving the terminal.
 - **Agent presets** — start a fresh session on a given preset with `--agent-preset`, or browse and switch presets from `/presets` (fixed once the session's first turn has run).
-- **Session inspectors** — `/trajectory` for a turn/step event ledger with a detail view and filtering, `/context` for a context-window usage breakdown, `/plugins` for the loaded Cordis plugin tree and fiber state.
+- **Session inspectors** — `/trajectory` for a turn/step event ledger with a detail view and filtering, `/context` for a context-window usage breakdown, `/plugins` for the loaded Cordis plugin tree and fiber state, `/jobs` for the session's background jobs.
 - **Collapsed tool calls with a live spinner** — a running tool call shows as a single spinner line in the prompt area; once its result lands, it settles into one collapsed `✓`/`✖` transcript line rather than an inline multi-line card.
 - **Tool Cards overlay** — `/tools` or `Ctrl+O` opens a scrollable browser over the session's tool calls/results, each shown expanded to its full presentation by default (`Enter`/`Space` collapses a card back to its title).
 - **Reasoning display** — a model's reasoning/thinking content never floods the screen: an animated `✦ thinking` line stands in for it while still streaming, and it collapses to a one-line `✦ think · …` summary ahead of the visible answer once settled in the transcript; the full text is always available via `/trajectory`.
@@ -83,6 +83,7 @@ Any row `--dump-config` prints — the model adapter, tool set, sandbox policy, 
 | `/tools` | browse and expand tool cards past their collapsed transcript line |
 | `/context` | show context-window usage as a bar-chart breakdown |
 | `/plugins` | show the loaded Cordis plugin tree and fiber state |
+| `/jobs` | show background jobs for the current session (`r` refreshes) |
 | `/plan [message]` | enter plan mode, optionally steering `message` as the first step under it |
 | `/plan off` | leave plan mode |
 | `/goal [objective]` | set a long-running goal (or, with no argument, show the current goal) |

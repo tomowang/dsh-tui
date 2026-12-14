@@ -102,6 +102,11 @@ export interface TuiActions {
   /** Close the `/plugins` overlay. */
   closePlugins(): void
 
+  /** Open (or refresh) the `/jobs` background-jobs overlay. */
+  openJobs(): void
+  /** Close the `/jobs` overlay. */
+  closeJobs(): void
+
   /** Open the `/presets` agent-preset overlay and start loading the roster. */
   openAgentPresets(): void
   /** Close the `/presets` overlay. */

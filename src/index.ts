@@ -32,6 +32,7 @@ import { BlockAssembler, createUserMessage, ReasoningEffortId } from '@deepseek-
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import { GoalError } from '@deepseek-ai/dsh-goal'
 import type { GoalProjection, GoalRef, GoalView } from '@deepseek-ai/dsh-goal'
+import type {} from '@deepseek-ai/dsh-jobs'
 import type {} from '@deepseek-ai/dsh-plan-mode'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session'
@@ -80,6 +81,7 @@ import { checkForUpdate } from './updateCheck.js'
 import { appendPromptHistory, defaultPromptHistoryPath, loadPromptHistory } from './promptHistory.js'
 import { clampModelIndex, type ProviderDraft, type ProviderRow, type StoredProviderProfile } from './tui/modelProfile/types.js'
 import type { PluginRow } from './tui/plugins/types.js'
+import type { JobRow } from './tui/jobs/types.js'
 import type { AgentPresetRow } from './tui/agentPresets/types.js'
 import type { SubagentRow } from './tui/agents/types.js'
 import type { SessionResumeRow } from './tui/resume/types.js'
@@ -1657,6 +1659,27 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
         store.openPlugins(rows)
       },
       closePlugins() {
+        store.closeOverlay()
+      },
+      openJobs() {
+        const jobsSvc = ctx.get('jobs')
+        if (jobsSvc === undefined) {
+          store.setNotice('background jobs are not available in this profile')
+          return
+        }
+        const rows: JobRow[] = jobsSvc.list(agent.session.id).map(job => ({
+          id: String(job.id),
+          kind: job.kind,
+          label: job.label,
+          status: job.status,
+          progress: job.progress,
+          detail: job.detail,
+          startedAt: job.startedAt,
+          finishedAt: job.finishedAt,
+        }))
+        store.openJobs(rows)
+      },
+      closeJobs() {
         store.closeOverlay()
       },
 
