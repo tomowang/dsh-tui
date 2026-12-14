@@ -2,8 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
-import { load } from 'js-yaml'
-import { applyEntryPatches, entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { applyEntryPatches, parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import type { PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { Config as SubagentConfig } from '@deepseek-ai/dsh-tool-subagent'
@@ -13,13 +12,13 @@ const baseRequire = createRequire(import.meta.resolve('@deepseek-ai/dsh-base'))
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 
 function readYaml(path: string | URL): unknown {
-  return load(readFileSync(path, 'utf8'), { schema: entryListSchema })
+  return parseEntryYaml(readFileSync(path, 'utf8'))
 }
 
-const base = applyEntryPatches([], readYaml(baseRequire.resolve('@deepseek-ai/dsh-base/cordis.patch.yml')) as PatchOptions[], () => {})
+const base = applyEntryPatches([], readYaml(baseRequire.resolve('@deepseek-ai/dsh-base/cordis.patch.yml')) as PatchOptions[], () => {}).data
 const patches = manifest.dsh.bundle.patch.flatMap((path: string) => readYaml(new URL(`../${path}`, import.meta.url))) as PatchOptions[]
 const warnings = vi.fn()
-const composed = applyEntryPatches(base, patches, warnings)
+const composed = applyEntryPatches(base, patches, warnings).data
 const presets = composed.filter(row => row.name === '@deepseek-ai/dsh-agent-preset')
 
 function allRows(rows: EntryOptions[]): EntryOptions[] {
@@ -35,10 +34,10 @@ describe('published DSH base bundle compatibility', () => {
   })
 
   it('declares a SemVer range rather than pinning an exact DSH runtime version', () => {
-    expect(manifest.engines?.dsh).toBe('^0.2.2-rc.1')
+    expect(manifest.engines?.dsh).toBe('^0.3.0-rc.1')
     for (const [pkg, range] of Object.entries(manifest.peerDependencies as Record<string, string>)) {
       if (pkg.startsWith('@deepseek-ai/dsh-')) {
-        expect(range, pkg).toBe('^0.2.2-rc.1')
+        expect(range, pkg).toBe('^0.3.0-rc.1')
       }
     }
   })

@@ -25,7 +25,7 @@ import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type { AgentPreset } from '@deepseek-ai/dsh-agent-preset-registry'
 import { isBuiltInPreset, presetDisplayText } from '@deepseek-ai/dsh-agent-preset-registry/display'
-import type { BuiltInPresetCopyKey, PresetDisplayText } from '@deepseek-ai/dsh-agent-preset-registry/display'
+import type { BuiltInPresetCopyKey, PresetDisplayText } from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { ManualCompactionError } from '@deepseek-ai/dsh-compaction'
 import type { ManualCompactionErrorCode } from '@deepseek-ai/dsh-compaction'
 import { BlockAssembler, createUserMessage, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
@@ -158,6 +158,8 @@ const COMPACTION_ERROR_MESSAGES: Record<ManualCompactionErrorCode, string> = {
 const BUILT_IN_PRESET_COPY: Record<BuiltInPresetCopyKey, string> = {
   presetStandardName: 'Standard mode',
   presetStandardDescription: 'Work with code, files, and information. Suitable for most tasks, with search, editing, terminal commands, and other tools available as needed.',
+  presetChatName: 'Chat mode',
+  presetChatDescription: 'A conversation close to DeepSeek Chat on the web. It searches the web and reads links as needed, and does not read or change files or run commands.',
   presetPtcName: 'PTC mode',
   presetPtcDescription: 'Includes all Standard mode capabilities. Better suited to tasks that call tools in batches and then filter, organize, deduplicate, count, or summarize the results.',
   presetMinimalName: 'Minimal mode',
@@ -366,10 +368,16 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
   }
 
   // Same optional-service pattern: a profile without a mounted tool registry
-  // just falls back to the flat `tool/call`/`tool/result` rendering `render.ts`
-  // already had before tool cards, instead of refusing to start.
+  // (or root registry — `ctx.tools.get()` throws TOOL_REGISTRY_UNAVAILABLE
+  // without an active root) falls back to the flat `tool/call`/`tool/result`
+  // rendering `render.ts` already had before tool cards, instead of refusing
+  // to start or crashing a render pass.
   function getTool(name: string): ToolDefinition | undefined {
-    return ctx.get('tools')?.get(name)
+    try {
+      return ctx.get('tools')?.get(name)
+    } catch {
+      return undefined
+    }
   }
 
   /** The session's current permission preset, or `undefined` without a mounted service. */

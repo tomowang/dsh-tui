@@ -33,39 +33,23 @@
     - id: session-stats
       name: '@deepseek-ai/dsh-session-stats'
 
-    # Preset roster and mid-session preset switching for `/presets` and
-    # `--agent-preset`. dsh-base doesn't mount the registry (only
-    # dsh-web-app's bundle does), and the CLI no longer patches shipped preset
-    # roots onto it: each preset is its own `@deepseek-ai/dsh-agent-preset`
-    # row, vendored under `presets/` and listed after this file in
-    # `package.json`'s `dsh.bundle.patch`.
-    - id: agent-preset-registry
-      name: '@deepseek-ai/dsh-agent-preset-registry'
-      config:
-        default: standard
-
-    # Host-owned authorization sampled at Agent creation. Preset delegation
-    # tools use modelSelection/modelDiscovery; this setting controls whether
-    # fresh sessions may use them with an explicit list of allowed routes.
+    # Host-owned default child route and route authorization, read at each
+    # delegation. Preset delegation tools use modelSelection/modelDiscovery;
+    # this setting controls whether fresh sessions may use them with an
+    # explicit list of allowed routes.
     - id: subagent-model-selection-settings
       name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
 
-    # Standard/PTC presets now declare tool-office, whose shared service is
+    # Standard/PTC presets declare tool-document, whose shared service is
     # normally supplied by dsh-web-app rather than dsh-base.
     - id: office-kit
       name: '@deepseek-ai/dsh-office-kit'
 
-    # The Creator (`cordis`) preset's `tool-cordis` row reads the
-    # `cordisInspect` registry this runner provides; dsh-base doesn't mount
-    # it (only dsh-web-app's bundle does). Mirrors that bundle's row.
+    # Inspection registry plus the process-global Host inspect providers that
+    # every preset's `tool-cordis` row reads; dsh-base doesn't mount it (only
+    # dsh-web-app's bundle does). Mirrors that bundle's row.
     - id: cordis-host-runner
       name: '@deepseek-ai/dsh-cordis-host-runner'
-
-    # The Host inspect providers are process-global: the registry rejects a
-    # duplicate id, so they register here once and every preset's
-    # `tool-cordis` row reads them. Mirrors dsh-web-app's bundle.
-    - id: cordis-inspect-providers
-      name: '@deepseek-ai/dsh-tool-cordis/host'
 
 # ── the agent plane moves behind agent presets ─────────────────────────────
 #
@@ -142,3 +126,11 @@
 
 - id: tool-web
   disabled: true
+
+# Enable the preset selection registry that dsh-base declares disabled. Each
+# preset is its own `@deepseek-ai/dsh-agent-preset` row, vendored under
+# `presets/` and listed after this file in `package.json`'s `dsh.bundle.patch`.
+- id: agent-preset-registry
+  disabled: false
+  config:
+    default: standard

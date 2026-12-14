@@ -1,6 +1,6 @@
 # Agent preset standard: one `@deepseek-ai/dsh-agent-preset` declaration inserted
 # after the TUI patch. Vendored verbatim (below this header) from
-# `@deepseek-ai/dsh-web-app`'s `presets/standard.patch.yml` at 0.2.2-rc.5: bundle
+# `@deepseek-ai/dsh-web-app`'s `presets/standard.patch.yml` at 0.3.0-rc.2: bundle
 # patch paths are package-relative, so the TUI cannot reference that file
 # in place. Re-sync it on every harness upgrade.
 - insert:
@@ -28,9 +28,6 @@
             disabled: !!js process.platform !== 'win32'
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
-            config:
-              # Set false to drop the apply_patch tool beside edit.
-              applyPatch: false
           - id: tool-fs-search
             name: '@deepseek-ai/dsh-tool-fs-search'
             config:
@@ -127,10 +124,12 @@
             config:
               fetch: true
               searchTimeoutMs: 60000
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
-          - id: tool-office
-            name: '@deepseek-ai/dsh-tool-office'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
             disabled: !!js "!ctx.get('profileContext')"
