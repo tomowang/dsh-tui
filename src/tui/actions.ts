@@ -109,6 +109,11 @@ export interface TuiActions {
   /** Close the `/jobs` overlay. */
   closeJobs(): void
 
+  /** Open (or refresh) the `/mcp` MCP servers overlay. */
+  openMcp(): void
+  /** Close the `/mcp` overlay. */
+  closeMcp(): void
+
   /** Open the `/presets` agent-preset overlay and start loading the roster. */
   openAgentPresets(): void
   /** Close the `/presets` overlay. */

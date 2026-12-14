@@ -47,6 +47,8 @@ function stubActions(): TuiActions {
     closePlugins: vi.fn(),
     openJobs: vi.fn(),
     closeJobs: vi.fn(),
+    openMcp: vi.fn(),
+    closeMcp: vi.fn(),
     openAgentPresets: vi.fn(),
     closeAgentPresets: vi.fn(),
     selectAgentPresetRow: vi.fn(),

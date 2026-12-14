@@ -17,6 +17,7 @@ import type { ContextBreakdownProjection, ContextPressureProjection, TokenUsageP
 import type { DiscoveredModel, ProviderDraft, ProviderRow, ReasoningEffortOption } from './modelProfile/types.js'
 import type { PluginRow } from './plugins/types.js'
 import type { JobRow } from './jobs/types.js'
+import type { McpServerRow } from './mcp/types.js'
 import type { AgentPresetRow } from './agentPresets/types.js'
 import type { SubagentRow } from './agents/types.js'
 import type { SessionResumeRow } from './resume/types.js'
@@ -143,6 +144,7 @@ export type Overlay =
   | { readonly kind: 'context' }
   | { readonly kind: 'plugins'; readonly rows: readonly PluginRow[] }
   | { readonly kind: 'jobs'; readonly rows: readonly JobRow[] }
+  | { readonly kind: 'mcp'; readonly rows: readonly McpServerRow[] }
   | { readonly kind: 'agentPresets'; readonly agentPresets: AgentPresetsOverlayState }
   | { readonly kind: 'resume'; readonly resume: ResumeOverlayState }
   | { readonly kind: 'approval'; readonly approval: ApprovalPromptState }
@@ -512,6 +514,11 @@ export class TuiStore {
   /** Open (or refresh) the `/jobs` background-jobs overlay with a snapshotted row list. */
   openJobs(rows: readonly JobRow[]): void {
     this.set({ overlay: { kind: 'jobs', rows } })
+  }
+
+  /** Open (or refresh) the `/mcp` servers overlay with a snapshotted row list. */
+  openMcp(rows: readonly McpServerRow[]): void {
+    this.set({ overlay: { kind: 'mcp', rows } })
   }
 
   /** Open the `/presets` overlay to a fresh, loading roster. */

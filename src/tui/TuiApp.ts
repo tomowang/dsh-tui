@@ -66,6 +66,7 @@ import { ToolCardsOverlay } from './toolCards/ToolCardsOverlay.js'
 import { ContextOverlay } from './context/ContextOverlay.js'
 import { PluginsOverlay } from './plugins/PluginsOverlay.js'
 import { JobsOverlay } from './jobs/JobsOverlay.js'
+import { McpOverlay } from './mcp/McpOverlay.js'
 import { AgentPresetsOverlay } from './agentPresets/AgentPresetsOverlay.js'
 import { buildAgentDetailLines } from './agents/detailLines.js'
 import { ResumeOverlay } from './resume/ResumeOverlay.js'
@@ -480,6 +481,8 @@ class TuiApp implements TuiHandle {
         return new PluginsOverlay(this.tui, overlay.rows, actions)
       case 'jobs':
         return new JobsOverlay(this.tui, store, actions)
+      case 'mcp':
+        return new McpOverlay(this.tui, store, actions)
       case 'agentPresets':
         return new AgentPresetsOverlay(store, actions)
       case 'resume':

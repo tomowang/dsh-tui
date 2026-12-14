@@ -33,6 +33,8 @@ import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import { GoalError } from '@deepseek-ai/dsh-goal'
 import type { GoalProjection, GoalRef, GoalView } from '@deepseek-ai/dsh-goal'
 import type {} from '@deepseek-ai/dsh-jobs'
+import type {} from '@deepseek-ai/dsh-mcp-manager'
+import type { McpManagedServerView } from '@deepseek-ai/dsh-mcp-manager/types'
 import type {} from '@deepseek-ai/dsh-plan-mode'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session'
@@ -82,6 +84,7 @@ import { appendPromptHistory, defaultPromptHistoryPath, loadPromptHistory } from
 import { clampModelIndex, type ProviderDraft, type ProviderRow, type StoredProviderProfile } from './tui/modelProfile/types.js'
 import type { PluginRow } from './tui/plugins/types.js'
 import type { JobRow } from './tui/jobs/types.js'
+import type { McpServerRow } from './tui/mcp/types.js'
 import type { AgentPresetRow } from './tui/agentPresets/types.js'
 import type { SubagentRow } from './tui/agents/types.js'
 import type { SessionResumeRow } from './tui/resume/types.js'
@@ -197,6 +200,45 @@ function latestCompletedPrefixBoundary(events: readonly SessionEvent[]): Session
     boundary = next.seq
   }
   return boundary
+}
+
+/** Map one `ctx.mcpManager.list()` entry into the `/mcp` overlay's plain row shape. */
+function toMcpServerRow(server: McpManagedServerView): McpServerRow {
+  const status = server.status
+  switch (status.state) {
+    case 'connected':
+      return { name: server.name, configured: server.configured, state: 'connected', toolCount: status.toolCount, detail: undefined }
+    case 'connecting':
+      return {
+        name: server.name,
+        configured: server.configured,
+        state: 'connecting',
+        toolCount: undefined,
+        detail: status.attempt > 0 ? `attempt ${status.attempt + 1}` : undefined,
+      }
+    case 'reconnecting':
+      return {
+        name: server.name,
+        configured: server.configured,
+        state: 'reconnecting',
+        toolCount: undefined,
+        detail: `attempt ${status.attempt}`,
+      }
+    case 'waiting-credentials':
+    case 'waiting-authorization':
+      return { name: server.name, configured: server.configured, state: status.state, toolCount: undefined, detail: status.lastError }
+    case 'failed':
+      return {
+        name: server.name,
+        configured: server.configured,
+        state: 'failed',
+        toolCount: undefined,
+        detail: 'lastError' in status ? status.lastError : status.reason,
+      }
+    case 'disabled':
+    case 'closed':
+      return { name: server.name, configured: server.configured, state: status.state, toolCount: undefined, detail: undefined }
+  }
 }
 
 /** Join one direct `ctx.subagents.listDescendants()` entry into the agents-strip's plain row shape. */
@@ -1690,6 +1732,17 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
         store.openJobs(rows)
       },
       closeJobs() {
+        store.closeOverlay()
+      },
+      openMcp() {
+        const mcpManager = ctx.get('mcpManager')
+        if (mcpManager === undefined) {
+          store.setNotice('MCP manager is not available in this profile')
+          return
+        }
+        store.openMcp(mcpManager.list().map(toMcpServerRow))
+      },
+      closeMcp() {
         store.closeOverlay()
       },
 
