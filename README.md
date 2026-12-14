@@ -91,6 +91,7 @@ Any row `--dump-config` prints — the model adapter, tool set, sandbox policy, 
 | `/compact` | summarize and compact session history |
 | `/rename [title]` | set an explicit session title; with no argument, generates one from the conversation so far |
 | `/resume [sessionId]` | switch to a persisted session by id; with no argument, opens a picker of this directory's past sessions |
+| `/copy-id` | copy the current session id to the clipboard (OSC 52) and echo it in the notice line |
 | `/fork` | branch the current session at its latest completed turn into a new session and switch to it |
 | `/clear` | flush the current session and start a new one |
 | `/exit`, `/quit` | cancel, wait for idle, flush the session, exit |

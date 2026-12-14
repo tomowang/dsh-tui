@@ -1282,6 +1282,12 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
       fork() {
         void forkSession()
       },
+      copySessionId() {
+        const id = stripSessionIdPrefix(String(agent.session.id))
+        const encoded = Buffer.from(id, 'utf8').toString('base64')
+        io.write(`\x1b]52;c;${encoded}\x07`)
+        store.setNotice(`copied session id: ${id}`)
+      },
       openResume() {
         if (sessionPersistence === undefined) {
           store.setNotice('the session picker is not available in this profile; use /resume <sessionId>')

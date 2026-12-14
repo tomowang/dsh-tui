@@ -230,4 +230,14 @@ describe('DSH release integration', () => {
     expect(childOptions.sessionId).not.toBe('session-existing')
     expect(childOptions.store.getSnapshot().notice).toMatch(/^forked from existing → /)
   })
+
+  it('copies the current session id via OSC 52 on /copy-id', async () => {
+    const { options } = await start('existing')
+    const writeSpy = vi.mocked(internals.stdout.write)
+    writeSpy.mockClear()
+    options.actions.copySessionId()
+    const expected = `\x1b]52;c;${Buffer.from('existing', 'utf8').toString('base64')}\x07`
+    expect(writeSpy).toHaveBeenCalledWith(expected)
+    expect(options.store.getSnapshot().notice).toBe('copied session id: existing')
+  })
 })

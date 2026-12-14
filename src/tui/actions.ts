@@ -40,6 +40,8 @@ export interface TuiActions {
   resume(sessionId: string): void
   /** Branch the current session at its latest completed turn into a new session and switch to it. */
   fork(): void
+  /** Copy the current session id to the clipboard via OSC 52 and echo it in the notice line. */
+  copySessionId(): void
   /** Start (or no-op if already loaded/loading) the background load backing the `@`-mention dropdown. */
   ensureFileIndex(): void
 

@@ -20,6 +20,7 @@ function stubActions(): TuiActions {
     rename: vi.fn(),
     resume: vi.fn(),
     fork: vi.fn(),
+    copySessionId: vi.fn(),
     ensureFileIndex: vi.fn(),
     openModelProfile: vi.fn(),
     closeModelProfile: vi.fn(),

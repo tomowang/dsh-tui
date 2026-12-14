@@ -26,6 +26,7 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { command: '/compact', description: 'Summarize and compact session history' },
   { command: '/rename', description: 'Rename the session: /rename <title>' },
   { command: '/resume', description: 'Switch to a persisted session by id: /resume <sessionId>' },
+  { command: '/copy-id', description: 'Copy the current session id to the clipboard' },
   { command: '/fork', description: 'Branch the current session into a new session' },
   { command: '/clear', description: 'Clear the screen and start a new session' },
   { command: '/exit', description: 'Exit dsh-tui' },
@@ -205,6 +206,9 @@ export function runSlashCommand(command: string, actions: TuiActions): void {
       return
     case '/fork':
       actions.fork()
+      return
+    case '/copy-id':
+      actions.copySessionId()
       return
   }
 }
