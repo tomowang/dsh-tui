@@ -788,6 +788,8 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
         readonly options: readonly QuestionOptionRow[]
         readonly multiSelect: boolean
         readonly approveLabel: string | undefined
+        readonly rejectLabel: string | undefined
+        readonly remember: { readonly approve: string; readonly reject: string } | undefined
         readonly progress: string | undefined
         settle(answer: QuestionAnswer): void
       }
@@ -814,6 +816,8 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
         options: next.options,
         multiSelect: next.multiSelect,
         approveLabel: next.approveLabel,
+        rejectLabel: next.rejectLabel,
+        remember: next.remember,
         progress: next.progress,
       })
     }
@@ -905,6 +909,8 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
           options: (question.options ?? []).map(option => ({ label: option.label, description: option.description })),
           multiSelect: question.multiSelect ?? false,
           approveLabel: question.intent?.approve,
+          rejectLabel: question.intent?.kind === 'approval' ? question.intent.reject : undefined,
+          remember: question.intent?.kind === 'approval' ? question.intent.remember : undefined,
           progress: request.questions.length > 1 ? `Question ${index + 1} of ${request.questions.length}` : undefined,
           settle(answer) {
             if (settled) return

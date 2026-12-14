@@ -27,8 +27,12 @@ export interface QuestionPromptState {
   readonly detail: string | undefined
   readonly options: readonly QuestionOptionRow[]
   readonly multiSelect: boolean
-  /** The option label that approves a `plan-review` intent, when the question carries one. */
+  /** The option label that approves a `plan-review` or `approval` intent, when the question carries one. */
   readonly approveLabel: string | undefined
+  /** The option label that refuses an `approval` intent, when the question carries one. */
+  readonly rejectLabel?: string | undefined
+  /** Optional persistent approve/reject labels paired behind a "Remember" toggle (`approval` intent). */
+  readonly remember?: { readonly approve: string; readonly reject: string } | undefined
   /** e.g. "Question 2 of 3"; `undefined` for a single-question request. */
   readonly progress: string | undefined
 }

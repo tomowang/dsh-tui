@@ -35,22 +35,36 @@ function capDetailLines(detail: string): string[] {
 export class QuestionOverlay implements Component {
   private cursor = 0
   private readonly toggled = new Set<number>()
+  private rememberChecked = false
   private customMode: boolean
   private customField: MiniTextFieldState = emptyMiniTextField()
+  private readonly visibleOptions: readonly QuestionPromptState['options'][number][]
 
   constructor(
     private readonly question: QuestionPromptState,
     private readonly actions: TuiActions,
   ) {
-    this.customMode = question.options.length === 0
+    const remember = question.remember
+    this.visibleOptions = remember === undefined
+      ? question.options
+      : question.options.filter(option => option.label !== remember.approve && option.label !== remember.reject)
+    this.customMode = this.visibleOptions.length === 0
   }
 
   invalidate(): void {}
 
+  private resolveSelectedLabel(label: string): string {
+    const { remember, approveLabel, rejectLabel } = this.question
+    if (!this.rememberChecked || remember === undefined) return label
+    if (label === approveLabel) return remember.approve
+    if (label === rejectLabel) return remember.reject
+    return label
+  }
+
   private submit(): void {
     const custom = this.customField.value.trim()
     if (this.question.multiSelect) {
-      const selected = [...this.toggled].sort((a, b) => a - b).map(index => this.question.options[index].label)
+      const selected = [...this.toggled].sort((a, b) => a - b).map(index => this.resolveSelectedLabel(this.visibleOptions[index].label))
       this.actions.answerQuestion({ selected, custom: custom === '' ? undefined : custom })
       return
     }
@@ -58,13 +72,14 @@ export class QuestionOverlay implements Component {
       this.actions.answerQuestion({ selected: [], custom })
       return
     }
-    this.actions.answerQuestion({ selected: [this.question.options[this.cursor].label], custom: undefined })
+    this.actions.answerQuestion({ selected: [this.resolveSelectedLabel(this.visibleOptions[this.cursor].label)], custom: undefined })
   }
 
   render(_width: number): string[] {
     // Model-supplied text: sanitized for display only, since the original
     // option labels are what `answerQuestion` hands back.
-    const { header, question: text, detail, options, multiSelect, approveLabel, progress } = this.question
+    const { header, question: text, detail, multiSelect, approveLabel, remember, progress } = this.question
+    const options = this.visibleOptions
     const clean = (s: string): string => sanitizeTerminalText(s)
     const otherIndex = options.length
     const lines: string[] = []
@@ -88,11 +103,15 @@ export class QuestionOverlay implements Component {
       const row = `${isSelected ? '› ' : '  '}Other…`
       lines.push(isSelected ? invert(row) : row)
     }
+    if (remember !== undefined) {
+      lines.push(`  ${this.rememberChecked ? '[x]' : '[ ]'} Remember this decision`)
+    }
     if (this.customMode) {
       lines.push(`> ${renderMiniTextField(this.customField, true)}`)
     }
     const hint = [
       multiSelect ? '↑↓ move · space toggle · enter submit' : '↑↓ move · enter select',
+      remember === undefined ? '' : 'r remember',
       options.length === 0 ? '' : '"Other…" for free text',
       'esc skip',
     ]
@@ -103,7 +122,8 @@ export class QuestionOverlay implements Component {
   }
 
   handleInput(data: string): void {
-    const { options, multiSelect } = this.question
+    const { multiSelect, remember } = this.question
+    const options = this.visibleOptions
     const otherIndex = options.length
 
     if (this.customMode) {
@@ -123,6 +143,10 @@ export class QuestionOverlay implements Component {
 
     if (matchesKey(data, Key.escape)) {
       this.actions.answerQuestion({ selected: [], custom: undefined })
+      return
+    }
+    if ((data === 'r' || data === 'R') && remember !== undefined) {
+      this.rememberChecked = !this.rememberChecked
       return
     }
     if (options.length === 0) return
