@@ -371,10 +371,11 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
   // (or root registry — `ctx.tools.get()` throws TOOL_REGISTRY_UNAVAILABLE
   // without an active root) falls back to the flat `tool/call`/`tool/result`
   // rendering `render.ts` already had before tool cards, instead of refusing
-  // to start or crashing a render pass.
-  function getTool(name: string): ToolDefinition | undefined {
+  // to start or crashing a render pass. Passing the active `agent` as the
+  // viewing scope lets preset-scoped tools resolve their presenters and schemas.
+  function getTool(name: string, scope?: Agent): ToolDefinition | undefined {
     try {
-      return ctx.get('tools')?.get(name)
+      return ctx.get('tools')?.get(name, scope)
     } catch {
       return undefined
     }
@@ -1607,7 +1608,7 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
       version: readPackageVersion(),
       cwd: abbreviateHome(process.cwd()),
       promptHistory,
-      getTool,
+      getTool: name => getTool(name, agent),
       getToolCall: store.getToolCall,
     })
     mounted.instance = instance

@@ -58,10 +58,12 @@ async function start(resume?: string) {
     yield { type: 'text-delta', index: 0, text: 'Fix authentication' }
     yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Fix authentication' } }
   })
+  const toolGet = vi.fn(() => undefined)
   const services = {
     appExit: exit,
     agents: { create, resume: create },
     sessions: {},
+    tools: { get: toolGet },
     agentDefaultModel: { currentSelection: () => ({ provider: 'default-provider', model: 'default-model', reasoningEffort: 'off' }) },
     sessionProjections: { snapshot, onChanged: () => () => {} },
     sessionTitle: { rename },
@@ -80,7 +82,7 @@ async function start(resume?: string) {
   await vi.waitFor(() => expect(mountTui).toHaveBeenCalledOnce())
   expect(exit).not.toHaveBeenCalled()
   const options: MountOptions = vi.mocked(mountTui).mock.calls[0][0]
-  return { options, create, snapshot, stream, rename }
+  return { options, agent, create, snapshot, stream, rename, toolGet }
 }
 
 describe('DSH release integration', () => {
@@ -105,5 +107,13 @@ describe('DSH release integration', () => {
       provider: 'saved-provider', model: 'saved-model', purpose: 'dsh-tui-title', sessionId: 'session-existing',
     })
     expect(rename.mock.calls[0][1]).toBe('fix-authentication')
+  })
+
+  it('scopes tool lookups to the active agent and swallows registry-unavailable errors', async () => {
+    const { options, agent, toolGet } = await start('existing')
+    options.getTool?.('bash')
+    expect(toolGet).toHaveBeenCalledWith('bash', agent)
+    toolGet.mockImplementationOnce(() => { throw new Error('TOOL_REGISTRY_UNAVAILABLE') })
+    expect(options.getTool?.('bash')).toBeUndefined()
   })
 })
