@@ -1832,6 +1832,7 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
       promptHistory,
       getTool: name => getTool(name, agent),
       getToolCall: store.getToolCall,
+      getPluginCandidates: () => pluginRows() ?? [],
     })
     mounted.instance = instance
 

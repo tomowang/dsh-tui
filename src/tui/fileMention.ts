@@ -55,3 +55,42 @@ function rank(path: string, needle: string): number {
   if (basename.startsWith(needle)) return 1
   return 2
 }
+
+/** One installed Cordis plugin entry eligible for `@`-mention completion. */
+export interface PluginMentionCandidate {
+  readonly id: string
+  readonly name: string
+  readonly state: string | undefined
+  readonly disabled: boolean
+}
+
+const PLUGIN_PREFIX = 'plugin:'
+
+/** Whether a `@`-mention query explicitly targets plugins (`@plugin:...`). */
+export function isPluginMentionQuery(query: string): boolean {
+  return query.toLowerCase().startsWith(PLUGIN_PREFIX)
+}
+
+/**
+ * Filter and rank installed plugin candidates for a `@`-mention query.
+ * Accepts either a bare substring (`@compaction`) or an explicit `plugin:`
+ * prefix (`@plugin:compaction`).
+ */
+export function matchPluginCandidates(
+  plugins: readonly PluginMentionCandidate[],
+  query: string,
+  limit = FILE_MENTION_MAX_MATCHES,
+): readonly PluginMentionCandidate[] {
+  const lower = query.toLowerCase()
+  const needle = lower.startsWith(PLUGIN_PREFIX) ? lower.slice(PLUGIN_PREFIX.length) : lower
+  const matches = plugins.filter(plugin =>
+    plugin.id.toLowerCase().includes(needle) || plugin.name.toLowerCase().includes(needle))
+  matches.sort((a, b) => pluginRank(a, needle) - pluginRank(b, needle) || a.id.length - b.id.length)
+  return matches.slice(0, limit)
+}
+
+function pluginRank(plugin: PluginMentionCandidate, needle: string): number {
+  if (plugin.id.toLowerCase().startsWith(needle)) return 0
+  if (plugin.name.toLowerCase().startsWith(needle)) return 1
+  return 2
+}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { mentionQuery, matchFileCandidates } from '../../src/tui/fileMention.js'
+import { isPluginMentionQuery, matchFileCandidates, matchPluginCandidates, mentionQuery } from '../../src/tui/fileMention.js'
+import { PromptAutocompleteProvider } from '../../src/tui/promptAutocomplete.js'
 
 describe('mentionQuery', () => {
   it('opens on a bare `@` at the start of the line', () => {
@@ -58,5 +59,34 @@ describe('matchFileCandidates', () => {
 
   it('respects a custom limit', () => {
     expect(matchFileCandidates(candidates, '', 1)).toHaveLength(1)
+  })
+})
+
+describe('matchPluginCandidates & PromptAutocompleteProvider', () => {
+  const plugins = [
+    { id: 'tool-bash', name: '@deepseek-ai/dsh-tool-bash', state: 'active', disabled: false },
+    { id: 'compaction-basic', name: '@deepseek-ai/dsh-compaction-basic', state: 'active', disabled: false },
+    { id: 'hmr', name: '@deepseek-ai/dsh-hmr', state: undefined, disabled: true },
+  ]
+
+  it('matches plugins by id or package name and strips the plugin: prefix', () => {
+    expect(isPluginMentionQuery('plugin:bash')).toBe(true)
+    expect(matchPluginCandidates(plugins, 'plugin:tool').map(p => p.id)).toEqual(['tool-bash'])
+    expect(matchPluginCandidates(plugins, 'compaction').map(p => p.id)).toEqual(['compaction-basic'])
+  })
+
+  it('serves plugins for @plugin: and mixes them after files for non-empty @ queries', async () => {
+    const provider = new PromptAutocompleteProvider(async () => ['src/index.ts'], () => plugins)
+    const signal = new AbortController().signal
+
+    const onlyPlugins = await provider.getSuggestions(['check @plugin:hmr'], 0, 17, { signal })
+    expect(onlyPlugins?.items).toEqual([
+      { value: 'plugin:hmr', label: 'plugin:hmr', description: '@deepseek-ai/dsh-hmr · off' },
+    ])
+
+    const mixed = await provider.getSuggestions(['check @compaction'], 0, 17, { signal })
+    expect(mixed?.items).toEqual([
+      { value: 'plugin:compaction-basic', label: 'plugin:compaction-basic', description: '@deepseek-ai/dsh-compaction-basic · active' },
+    ])
   })
 })

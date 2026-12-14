@@ -23,7 +23,7 @@ import { Editor, Key, matchesKey, type TUI } from '@earendil-works/pi-tui'
 import type { TuiActions } from './actions.js'
 import { matchSlashCommands, parseGoalCommand, parsePlanCommand, parseRenameCommand, parseResumeCommand, runSlashCommand } from './commands.js'
 import { editorTheme, shellModeEditorBorderColor } from './piTheme.js'
-import { PromptAutocompleteProvider, type GetFileCandidates } from './promptAutocomplete.js'
+import { PromptAutocompleteProvider, type GetFileCandidates, type GetPluginCandidates } from './promptAutocomplete.js'
 import { theme, fg } from './theme.js'
 import { buildTitledBorder, isPlainBorder } from './titledBorder.js'
 
@@ -36,6 +36,7 @@ export interface CustomEditorDeps {
   /** Submitted-line history for up/down-arrow recall; owned outside the component tree so it survives `/clear`. */
   readonly history: string[]
   readonly getFileCandidates: GetFileCandidates
+  readonly getPluginCandidates?: GetPluginCandidates
   /** Current session title (the 'title' projection: `null` before one lands, `undefined` without `dsh-session-title` composed), for the box's top-border label. */
   readonly getTitle: () => string | null | undefined
   /** Whether a subagent child's own transcript currently fills the primary scroll region (the docked agents-strip switcher) — gates the empty-prompt Left/Right/Escape strip-navigation bindings below. */
@@ -62,7 +63,7 @@ export class CustomEditor extends Editor {
     // `EditorOptions` in `dist/components/editor.d.ts`) — the highest this
     // dropdown can go without pi-tui adding a taller ceiling itself.
     super(tui, editorTheme, { paddingX: 2, autocompleteMaxVisible: 20 })
-    this.setAutocompleteProvider(new PromptAutocompleteProvider(deps.getFileCandidates))
+    this.setAutocompleteProvider(new PromptAutocompleteProvider(deps.getFileCandidates, deps.getPluginCandidates))
     this.onSubmit = (text) => this.handleSubmit(text)
     // Seed up/down-arrow recall with the persisted history (oldest first) so
     // prompts from earlier runs — and from before a `/clear` remount, which

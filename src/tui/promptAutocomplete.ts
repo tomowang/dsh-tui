@@ -9,7 +9,14 @@
 
 import type { AutocompleteItem, AutocompleteProvider, AutocompleteSuggestions } from '@earendil-works/pi-tui'
 import { commandQuery, matchSlashCommands } from './commands.js'
-import { mentionQuery, matchFileCandidates } from './fileMention.js'
+import {
+  FILE_MENTION_MAX_MATCHES,
+  isPluginMentionQuery,
+  matchFileCandidates,
+  matchPluginCandidates,
+  mentionQuery,
+  type PluginMentionCandidate,
+} from './fileMention.js'
 
 function offsetToLineCol(lines: readonly string[], offset: number): { line: number; col: number } {
   let remaining = offset
@@ -37,10 +44,25 @@ function splitWithCursor(text: string, offset: number): { lines: string[]; curso
 /** Fetch (loading it on first use) the repo-relative file list backing `@`-mention. */
 export type GetFileCandidates = () => Promise<readonly string[]>
 
+/** Snapshot the installed plugin list backing `@`-mention plugin references. */
+export type GetPluginCandidates = () => readonly PluginMentionCandidate[]
+
+function pluginItem(plugin: PluginMentionCandidate): AutocompleteItem {
+  const status = plugin.disabled ? 'off' : (plugin.state ?? 'loaded')
+  return {
+    value: `plugin:${plugin.id}`,
+    label: `plugin:${plugin.id}`,
+    description: `${plugin.name} · ${status}`,
+  }
+}
+
 export class PromptAutocompleteProvider implements AutocompleteProvider {
   readonly triggerCharacters = ['/', '@']
 
-  constructor(private readonly getFileCandidates: GetFileCandidates) {}
+  constructor(
+    private readonly getFileCandidates: GetFileCandidates,
+    private readonly getPluginCandidates: GetPluginCandidates = () => [],
+  ) {}
 
   async getSuggestions(
     lines: string[],
@@ -60,11 +82,23 @@ export class PromptAutocompleteProvider implements AutocompleteProvider {
 
     const mention = mentionQuery(value, offset)
     if (!mention.isMentionMode) return null
+
+    // Explicit `@plugin:...` queries skip file lookup and list matching plugins only.
+    if (isPluginMentionQuery(mention.query)) {
+      const pluginItems = matchPluginCandidates(this.getPluginCandidates(), mention.query).map(pluginItem)
+      return pluginItems.length === 0 ? null : { items: pluginItems, prefix: mention.query }
+    }
+
     const candidates = await this.getFileCandidates()
     if (signal.aborted) return null
     const paths = matchFileCandidates(candidates, mention.query)
-    if (paths.length === 0) return null
     const items: AutocompleteItem[] = paths.map(path => ({ value: path, label: path }))
+    // For non-empty queries, fill any remaining dropdown slots with matching installed plugins.
+    const remaining = FILE_MENTION_MAX_MATCHES - items.length
+    if (mention.query.length > 0 && remaining > 0) {
+      items.push(...matchPluginCandidates(this.getPluginCandidates(), mention.query, remaining).map(pluginItem))
+    }
+    if (items.length === 0) return null
     return { items, prefix: mention.query }
   }
 

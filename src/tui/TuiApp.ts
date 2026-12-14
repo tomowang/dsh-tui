@@ -58,6 +58,7 @@ import { createTranscriptLine, DynamicText, padTranscriptText } from './text.js'
 import { CustomEditor } from './CustomEditor.js'
 import { Spinner } from './Spinner.js'
 import type { TuiActions } from './actions.js'
+import type { GetPluginCandidates } from './promptAutocomplete.js'
 import type { TuiState, TuiStore } from './store.js'
 import { theme, fg } from './theme.js'
 import { ModelProfileOverlay } from './modelProfile/ModelProfileOverlay.js'
@@ -93,6 +94,8 @@ export interface MountOptions {
   readonly getTool: RenderOptions['getTool']
   /** Look up a `tool/call`'s name/arguments by `callId`, for a `tool/result` to present with. */
   readonly getToolCall: RenderOptions['getToolCall']
+  /** Snapshot installed plugins for `@`-mention autocomplete. */
+  readonly getPluginCandidates?: GetPluginCandidates
 }
 
 export interface TuiHandle {
@@ -305,6 +308,7 @@ class TuiApp implements TuiHandle {
       getStatus: () => store.getSnapshot().status,
       history: options.promptHistory,
       getFileCandidates: () => this.waitForFileIndex(),
+      getPluginCandidates: options.getPluginCandidates,
       getTitle: () => store.getSnapshot().title,
       isViewingChild: () => store.getSnapshot().viewingChild !== undefined,
     })
