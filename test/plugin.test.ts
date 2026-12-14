@@ -52,6 +52,12 @@ async function start(resume?: string) {
     return { agent, dispose: async () => {} }
   })
   const snapshot = vi.fn(() => ({ values: { title: 'Existing title', goal: null } }))
+  const getProjectionsFromCache = vi.fn((_header: { id: string }, _keys?: readonly string[]) => undefined as { values: { title?: string | null } } | undefined)
+  const listPersistence = vi.fn(async () => [] as Array<{ header: { id: string; cwd: string; createdAt: number; version: number } }>)
+  const openPersistence = vi.fn(async (_id: string, _mode: string) => ({
+    read: async () => ({ events: [] as Array<{ type: string; seq: number; time: number; data: unknown }> }),
+    close: async () => {},
+  }))
   const rename = vi.fn((_session, title: string) => ({ title }))
   const stream = vi.fn(async function* () {
     yield { type: 'block-start', index: 0, blockType: 'text' }
@@ -65,7 +71,8 @@ async function start(resume?: string) {
     sessions: {},
     tools: { get: toolGet },
     agentDefaultModel: { currentSelection: () => ({ provider: 'default-provider', model: 'default-model', reasoningEffort: 'off' }) },
-    sessionProjections: { snapshot, onChanged: () => () => {} },
+    sessionProjections: { snapshot, getProjectionsFromCache, onChanged: () => () => {} },
+    sessionPersistence: { list: listPersistence, open: openPersistence },
     sessionTitle: { rename },
     llm: { stream },
     subagents: { listDescendants: async () => [
@@ -82,7 +89,7 @@ async function start(resume?: string) {
   await vi.waitFor(() => expect(mountTui).toHaveBeenCalledOnce())
   expect(exit).not.toHaveBeenCalled()
   const options: MountOptions = vi.mocked(mountTui).mock.calls[0][0]
-  return { options, agent, create, snapshot, stream, rename, toolGet }
+  return { options, agent, create, snapshot, getProjectionsFromCache, listPersistence, openPersistence, stream, rename, toolGet }
 }
 
 describe('DSH release integration', () => {
@@ -115,5 +122,44 @@ describe('DSH release integration', () => {
     expect(toolGet).toHaveBeenCalledWith('bash', agent)
     toolGet.mockImplementationOnce(() => { throw new Error('TOOL_REGISTRY_UNAVAILABLE') })
     expect(options.getTool?.('bash')).toBeUndefined()
+  })
+
+  it('uses cached titles in /resume picker and falls back to log reads on cache miss', async () => {
+    const { options, getProjectionsFromCache, listPersistence, openPersistence } = await start('existing')
+    const cwd = process.cwd()
+    listPersistence.mockResolvedValueOnce([
+      { header: { id: 'session-cached', cwd, createdAt: 200, version: 4 } },
+      { header: { id: 'session-miss', cwd, createdAt: 100, version: 4 } },
+    ])
+    getProjectionsFromCache.mockImplementation(header =>
+      header.id === 'session-cached' ? { values: { title: 'Cached title' } } : undefined)
+    openPersistence.mockResolvedValueOnce({
+      read: async () => ({
+        events: [{
+          type: 'session/title', seq: 1, time: 0,
+          data: { title: 'Folded title', messageSeqs: [], source: { kind: 'user' } },
+        }],
+      }),
+      close: async () => {},
+    })
+
+    options.actions.openResume()
+    await vi.waitFor(() => {
+      const overlay = options.store.getSnapshot().overlay
+      expect(overlay.kind).toBe('resume')
+      if (overlay.kind === 'resume') expect(overlay.resume.busy).toBe(false)
+    })
+
+    const overlay = options.store.getSnapshot().overlay
+    expect(overlay.kind).toBe('resume')
+    if (overlay.kind === 'resume') {
+      expect(overlay.resume.rows).toEqual([
+        { id: 'cached', title: 'Cached title', createdAt: 200 },
+        { id: 'miss', title: 'Folded title', createdAt: 100 },
+      ])
+    }
+    expect(getProjectionsFromCache).toHaveBeenCalledTimes(2)
+    expect(openPersistence).toHaveBeenCalledTimes(1)
+    expect(openPersistence).toHaveBeenCalledWith('session-miss', 'read')
   })
 })

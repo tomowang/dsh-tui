@@ -585,9 +585,10 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
    * Fetch this cwd's past sessions (headers only — cheap, no full-log parse)
    * and refresh the open `/resume` overlay's row list. A header alone has no
    * title (that's folded from `session/title` events, not stored metadata),
-   * so each candidate gets one full log read to fold its title; a failed or
-   * title-less read just leaves that row's title `undefined` ("untitled")
-   * rather than dropping the row or the listing.
+   * so each candidate checks the zero-I/O projection cache first and falls
+   * back to a full log read only on a cache miss; a failed or title-less read
+   * just leaves that row's title `undefined` ("untitled") rather than
+   * dropping the row or the listing.
    */
   async function loadResumeSessions(): Promise<void> {
     if (sessionPersistence === undefined) return
@@ -597,8 +598,13 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
       const rows = await Promise.all(candidates.map(async (header): Promise<SessionResumeRow> => {
         let title: string | undefined
         try {
-          const events = await readSessionEvents(sessionPersistence, header.id)
-          title = foldSessionTitle(events)?.title
+          const cached = sessionProjections?.getProjectionsFromCache?.(header, ['title'])
+          if (cached !== undefined && 'title' in cached.values) {
+            title = cached.values.title ?? undefined
+          } else {
+            const events = await readSessionEvents(sessionPersistence, header.id)
+            title = foldSessionTitle(events)?.title
+          }
         } catch {
           title = undefined
         }
