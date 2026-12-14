@@ -390,10 +390,18 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
   /**
    * One shared projection cut's raw values, or `undefined` without a mounted
    * registry/unit. Request only the TUI's projection keys; an unfiltered
-   * snapshot computes every wire unit, including unrelated plugin state.
+   * read computes every wire unit, including unrelated plugin state.
    */
   function projectionValues(session: Session): Partial<SessionProjectionMap> | undefined {
-    return sessionProjections?.snapshot(session, ['sessionStats', 'tokenUsage', 'contextPressure', 'contextBreakdown', 'goal', 'title', 'agentPreset']).values
+    return sessionProjections?.getProjections(session, [
+      'sessionStats', 'tokenUsage', 'contextPressure', 'contextBreakdown',
+      'goal', 'title', 'agentPreset', 'agentPresetSelectable',
+    ]).values
+  }
+
+  /** Whether the session's preset can still be switched: prefers `agentPresetSelectable` (so unrecorded sessions stay selectable), falling back to `sessionBlank`. */
+  function presetSelectable(session: Session, values = projectionValues(session)): boolean {
+    return values?.agentPresetSelectable ?? sessionBlank(session)
   }
 
   /** The session's current stats-line figures, or empty sides without a mounted registry/unit. */
@@ -417,10 +425,10 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
   }
 
   /** The current agent's current agent preset, or `undefined` without a mounted service. */
-  function currentPresetState(agent: Agent): PresetState | undefined {
+  function currentPresetState(agent: Agent, values?: Partial<SessionProjectionMap>): PresetState | undefined {
     if (presets === undefined) return undefined
     const id = presets.composedPreset(agent.ctx)
-    return { current: id === undefined ? undefined : presetText({ id }).name, blank: sessionBlank(agent.session) }
+    return { current: id === undefined ? undefined : presetText({ id }).name, blank: presetSelectable(agent.session, values) }
   }
 
   /** Snapshot the loader's current entry tree into plain display rows, or `undefined` without a mounted loader. */
@@ -1025,7 +1033,7 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
     store.setStats(statsSnapshot(initialProjection))
     store.setGoal(goalSnapshot(initialProjection))
     store.setTitle(titleSnapshot(initialProjection))
-    store.setPreset(currentPresetState(agent))
+    store.setPreset(currentPresetState(agent, initialProjection))
     if (presetNotice !== undefined) store.setNotice(presetNotice)
 
     /**
@@ -1107,6 +1115,10 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
         }
         if (key === 'title') {
           store.setTitle(titleSnapshot(projectionValues(agent.session)))
+          return
+        }
+        if (key === 'agentPreset' || key === 'agentPresetSelectable') {
+          store.setPreset(currentPresetState(agent))
           return
         }
         if (key !== 'sessionStats' && key !== 'tokenUsage' && key !== 'contextPressure' && key !== 'contextBreakdown') return
@@ -1535,7 +1547,7 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
           store.setNotice('agent presets are not available in this profile')
           return
         }
-        store.openAgentPresets({ current: presets.composedPreset(agent.ctx), blank: sessionBlank(agent.session) })
+        store.openAgentPresets({ current: presets.composedPreset(agent.ctx), blank: presetSelectable(agent.session) })
         void loadAgentPresets()
       },
       closeAgentPresets() {
@@ -1546,7 +1558,7 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
       },
       applyAgentPreset(id) {
         if (presets === undefined) return
-        if (!sessionBlank(agent.session)) {
+        if (!presetSelectable(agent.session)) {
           store.setNotice('agent preset is fixed once a turn has run')
           return
         }

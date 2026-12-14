@@ -51,7 +51,7 @@ async function start(resume?: string) {
     await setup(scoped, agent)
     return { agent, dispose: async () => {} }
   })
-  const snapshot = vi.fn(() => ({ values: { title: 'Existing title', goal: null } }))
+  const getProjections = vi.fn(() => ({ values: { title: 'Existing title', goal: null } }))
   const getProjectionsFromCache = vi.fn((_header: { id: string }, _keys?: readonly string[]) => undefined as { values: { title?: string | null } } | undefined)
   const listPersistence = vi.fn(async () => [] as Array<{ header: { id: string; cwd: string; createdAt: number; version: number } }>)
   const openPersistence = vi.fn(async (_id: string, _mode: string) => ({
@@ -71,7 +71,7 @@ async function start(resume?: string) {
     sessions: {},
     tools: { get: toolGet },
     agentDefaultModel: { currentSelection: () => ({ provider: 'default-provider', model: 'default-model', reasoningEffort: 'off' }) },
-    sessionProjections: { snapshot, getProjectionsFromCache, onChanged: () => () => {} },
+    sessionProjections: { getProjections, getProjectionsFromCache, onChanged: () => () => {} },
     sessionPersistence: { list: listPersistence, open: openPersistence },
     sessionTitle: { rename },
     llm: { stream },
@@ -89,19 +89,20 @@ async function start(resume?: string) {
   await vi.waitFor(() => expect(mountTui).toHaveBeenCalledOnce())
   expect(exit).not.toHaveBeenCalled()
   const options: MountOptions = vi.mocked(mountTui).mock.calls[0][0]
-  return { options, agent, create, snapshot, getProjectionsFromCache, listPersistence, openPersistence, stream, rename, toolGet }
+  return { options, agent, create, getProjections, getProjectionsFromCache, listPersistence, openPersistence, stream, rename, toolGet }
 }
 
 describe('DSH release integration', () => {
   it('starts with the persisted model and preserves the configured effort fallback', async () => {
-    const { options, create, snapshot } = await start('existing')
+    const { options, create, getProjections } = await start('existing')
     expect(create.mock.calls[0][0]).toMatchObject({
       resumeSessionId: 'session-existing',
       agentOptions: { provider: 'default-provider', model: 'default-model', reasoningEffort: 'off' },
     })
     expect(options).toMatchObject({ provider: 'saved-provider', model: 'saved-model' })
-    expect(snapshot.mock.calls[0][1]).toEqual([
-      'sessionStats', 'tokenUsage', 'contextPressure', 'contextBreakdown', 'goal', 'title', 'agentPreset',
+    expect(getProjections.mock.calls[0][1]).toEqual([
+      'sessionStats', 'tokenUsage', 'contextPressure', 'contextBreakdown',
+      'goal', 'title', 'agentPreset', 'agentPresetSelectable',
     ])
     expect(options.store.getSnapshot().agentsStrip.map(row => row.kind === 'child' ? row.label : '')).toEqual(['Old child', 'reviewer'])
   })
