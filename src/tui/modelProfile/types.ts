@@ -67,6 +67,13 @@ export interface ProviderDraft {
   readonly revision: number | undefined
 }
 
+/** One selectable reasoning effort reported by an adapter for a model. */
+export interface ReasoningEffortOption {
+  readonly id: string
+  readonly name: string
+  readonly description?: string
+}
+
 /** Clamps a model-picker cursor index into `[0, catalogLength - 1]` (0 for an empty catalog). */
 export function clampModelIndex(index: number, catalogLength: number): number {
   return Math.max(0, Math.min(catalogLength - 1, index))

@@ -14,7 +14,7 @@ import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent, UserMessage } from '@deepseek-ai/dsh-session'
 import type { SessionStatsProjection } from '@deepseek-ai/dsh-session-stats'
 import type { ContextBreakdownProjection, ContextPressureProjection, TokenUsageProjection } from '@deepseek-ai/dsh-token-meter'
-import type { DiscoveredModel, ProviderDraft, ProviderRow } from './modelProfile/types.js'
+import type { DiscoveredModel, ProviderDraft, ProviderRow, ReasoningEffortOption } from './modelProfile/types.js'
 import type { PluginRow } from './plugins/types.js'
 import type { AgentPresetRow } from './agentPresets/types.js'
 import type { SubagentRow } from './agents/types.js'
@@ -24,12 +24,13 @@ import { reasoningOf, textOf } from '../render.js'
 import { sanitizeDeep, sanitizeTerminalText, sanitizeTitle } from '../sanitize.js'
 
 /** Which pane of the `/model` overlay is showing. */
-export type ModelProfileView = 'list' | 'form' | 'picker'
+export type ModelProfileView = 'list' | 'form' | 'picker' | 'effort'
 
-/** The persisted default selection, rendered as the `/model` overlay's `(active)` marker. */
+/** The active model selection (live session + default), rendered in the status bar and `/model` overlay. */
 export interface ActiveModelSelection {
   readonly provider: string
   readonly model: string
+  readonly reasoningEffort?: string
 }
 
 /** Set while the `s` model picker is open over one provider's catalog. */
@@ -37,6 +38,18 @@ export interface ModelPickerState {
   /** Provider route whose catalog is being picked from. */
   readonly route: string
   /** Highlighted catalog index. */
+  readonly selected: number
+}
+
+/** Set while the reasoning-effort picker is open for one chosen `{route, model}`. */
+export interface EffortPickerState {
+  readonly route: string
+  readonly model: string
+  /** Adapter's selectable efforts; index 0 in the UI is "Default" (omits effort). */
+  readonly efforts: readonly ReasoningEffortOption[]
+  /** Adapter's default effort id, shown beside "Default" when known. */
+  readonly defaultEffort: string | undefined
+  /** Highlighted row index: `0` = Default, `1..efforts.length` = `efforts[i - 1]`. */
   readonly selected: number
 }
 
@@ -52,10 +65,12 @@ export interface ModelProfileOverlayState {
   readonly discovered: readonly DiscoveredModel[] | undefined
   readonly busy: boolean
   readonly error: string | undefined
-  /** The persisted default from `agentDefaultModel.currentSelection()`; `undefined` until the first load settles. */
+  /** The active selection; `undefined` until the first load settles. */
   readonly activeModel: ActiveModelSelection | undefined
   /** Set while the `s` model picker is open; `undefined` for the list and form panes. */
   readonly picker: ModelPickerState | undefined
+  /** Set while the reasoning-effort picker is open after picking a reasoning-capable model. */
+  readonly effortPicker: EffortPickerState | undefined
 }
 
 /** Overlay-owned state for the `/presets` agent-preset screen. */
@@ -219,6 +234,8 @@ export interface TuiState {
   readonly stats: StatsSnapshot
   /** Current agent preset, or `undefined` when `ctx.agentPresets` isn't composed in this profile. */
   readonly preset: PresetState | undefined
+  /** The live session's active model selection (updated on mid-session switches). */
+  readonly activeModel: ActiveModelSelection | undefined
   /** The in-flight step's accumulated text, or `undefined` when nothing is currently streaming. */
   readonly streaming: StreamingState | undefined
   /** Tool calls sent but not yet resolved by a `tool/result`, in call order. */
@@ -296,6 +313,7 @@ export class TuiStore {
       title: undefined,
       stats: EMPTY_STATS,
       preset: undefined,
+      activeModel: undefined,
       streaming: undefined,
       pendingToolCalls: this.pendingToolCallsSnapshot(),
       shellRun: undefined,
@@ -442,6 +460,11 @@ export class TuiStore {
     })
   }
 
+  /** Update the live session's active model selection shown in the status bar. */
+  setActiveModel(activeModel: ActiveModelSelection | undefined): void {
+    this.set({ activeModel })
+  }
+
   /** Open the `/model` overlay to a fresh, loading provider list. */
   openModelProfile(): void {
     this.set({
@@ -458,6 +481,7 @@ export class TuiStore {
           error: undefined,
           activeModel: undefined,
           picker: undefined,
+          effortPicker: undefined,
         },
       },
     })

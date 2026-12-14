@@ -71,8 +71,14 @@ export interface TuiActions {
   selectModel(index: number): void
   /** Return from the model picker to the provider list without changing the selection. */
   closeModelPicker(): void
-  /** Save `{provider, model}` as the Agent's default model selection. */
+  /** Pick `{provider, model}` from the catalog — opens the reasoning-effort picker when the model exposes selectable efforts, otherwise applies immediately. */
   setActiveModel(provider: string, model: string): void
+  /** Move the reasoning-effort picker's cursor (`0` = Default, `1..N` = efforts). */
+  selectEffort(index: number): void
+  /** Return from the reasoning-effort picker to the model picker without changing the selection. */
+  closeEffortPicker(): void
+  /** Apply `{provider, model, reasoningEffort}` to the live session and persist as default. */
+  applyModelSelection(provider: string, model: string, reasoningEffort: string | undefined): void
 
   /** Open the `/trajectory` ledger overlay. */
   openTrajectory(): void

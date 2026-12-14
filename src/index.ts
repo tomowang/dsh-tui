@@ -18,7 +18,7 @@ import { homedir } from 'node:os'
 import { FiberState, type Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
-import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 // Type-only: carries the `agent-preset/selected` SessionEventMap augmentation
 // (declared in the module's own session.ts) alongside AgentPreset.
@@ -492,10 +492,14 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
       })
     }
     const previousSelected = currentModelProfile()?.selected ?? 0
-    const active = defaultModel.currentSelection()
+    const active = current.agent.model.current() ?? defaultModel.currentSelection()
     current.store.updateModelProfile({
       providers: rows,
-      activeModel: { provider: active.provider, model: active.model },
+      activeModel: {
+        provider: active.provider,
+        model: active.model,
+        ...(active.reasoningEffort === undefined ? {} : { reasoningEffort: String(active.reasoningEffort) }),
+      },
       busy: false,
       error: undefined,
       selected: Math.min(previousSelected, Math.max(0, rows.length - 1)),
@@ -1034,6 +1038,11 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
     store.setGoal(goalSnapshot(initialProjection))
     store.setTitle(titleSnapshot(initialProjection))
     store.setPreset(currentPresetState(agent, initialProjection))
+    store.setActiveModel({
+      provider: activeSelection.provider,
+      model: activeSelection.model,
+      ...(activeSelection.reasoningEffort === undefined ? {} : { reasoningEffort: String(activeSelection.reasoningEffort) }),
+    })
     if (presetNotice !== undefined) store.setNotice(presetNotice)
 
     /**
@@ -1071,6 +1080,13 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
         }
         if (event.type === 'agent-preset/selected') {
           store.setPreset(currentPresetState(agent))
+        }
+        if (event.type === 'model/selection') {
+          store.setActiveModel({
+            provider: event.data.provider,
+            model: event.data.model,
+            ...(event.data.reasoningEffort === undefined ? {} : { reasoningEffort: String(event.data.reasoningEffort) }),
+          })
         }
         // A subagent child is created via this session's own
         // tool/call+tool/result pair (spawning is a tool call, which returns
@@ -1128,6 +1144,39 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
 
     // Local re-entrancy guard for `/compact`; a fresh session from `/clear` gets a fresh one.
     let compacting = false
+
+    /** Validate, apply live to the current session, and persist as default. */
+    async function commitModelSelection(provider: string, model: string, reasoningEffort: string | undefined): Promise<void> {
+      const selected: ModelSelection = {
+        provider,
+        model,
+        ...(reasoningEffort === undefined ? {} : { reasoningEffort: ReasoningEffortId(reasoningEffort) }),
+      }
+      const label = reasoningEffort === undefined ? `${provider}/${model}` : `${provider}/${model} (${reasoningEffort})`
+      try {
+        const llmSvc = ctx.get('llm')
+        if (llmSvc !== undefined) await llmSvc.resolveCallConfig(selected)
+        agent.model.select(selected)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        store.updateModelProfile({ error: `failed to switch model: ${message}` })
+        return
+      }
+      const active = {
+        provider,
+        model,
+        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+      }
+      store.setActiveModel(active)
+      store.updateModelProfile({ activeModel: active, view: 'list', picker: undefined, effortPicker: undefined, error: undefined })
+      try {
+        await defaultModel.saveSelection(selected)
+        store.setNotice(`switched model to ${label}`)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        store.setNotice(`switched session to ${label} (default not saved: ${message})`)
+      }
+    }
 
     const actions: TuiActions = {
       send(text) {
@@ -1496,18 +1545,54 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
         store.updateModelProfile({ picker: { ...picker, selected: clampModelIndex(index, row.models.length) } })
       },
       closeModelPicker() {
-        store.updateModelProfile({ view: 'list', picker: undefined, error: undefined })
+        store.updateModelProfile({ view: 'list', picker: undefined, effortPicker: undefined, error: undefined })
       },
       setActiveModel(provider, model) {
-        void defaultModel
-          .saveSelection({ provider, model })
-          .then(() => {
-            store.updateModelProfile({ activeModel: { provider, model }, view: 'list', picker: undefined, error: undefined })
-            store.setNotice(`default model set to ${provider}/${model}`)
+        const llmSvc = ctx.get('llm')
+        if (llmSvc === undefined) {
+          void commitModelSelection(provider, model, undefined)
+          return
+        }
+        void llmSvc.resolveModelInfo(provider, model)
+          .then(info => {
+            const efforts = info.reasoning?.efforts ?? []
+            if (efforts.length === 0) {
+              void commitModelSelection(provider, model, undefined)
+              return
+            }
+            const active = currentModelProfile()?.activeModel
+            const currentEffort = active?.provider === provider && active.model === model ? active.reasoningEffort : undefined
+            const matchIdx = currentEffort === undefined ? -1 : efforts.findIndex(e => String(e.id) === currentEffort)
+            store.updateModelProfile({
+              view: 'effort',
+              effortPicker: {
+                route: provider,
+                model,
+                efforts: efforts.map(e => ({
+                  id: String(e.id),
+                  name: e.name,
+                  ...(e.description === undefined ? {} : { description: e.description }),
+                })),
+                defaultEffort: info.reasoning?.defaultEffort === undefined ? undefined : String(info.reasoning.defaultEffort),
+                selected: matchIdx < 0 ? 0 : matchIdx + 1,
+              },
+              error: undefined,
+            })
           })
-          .catch((error: unknown) => {
-            store.setNotice(`failed to set default model: ${error instanceof Error ? error.message : String(error)}`)
+          .catch(() => {
+            void commitModelSelection(provider, model, undefined)
           })
+      },
+      selectEffort(index) {
+        const ep = currentModelProfile()?.effortPicker
+        if (ep === undefined) return
+        store.updateModelProfile({ effortPicker: { ...ep, selected: clampModelIndex(index, ep.efforts.length + 1) } })
+      },
+      closeEffortPicker() {
+        store.updateModelProfile({ view: 'picker', effortPicker: undefined, error: undefined })
+      },
+      applyModelSelection(provider, model, reasoningEffort) {
+        void commitModelSelection(provider, model, reasoningEffort)
       },
 
       openTrajectory() {

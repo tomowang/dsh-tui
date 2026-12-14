@@ -336,8 +336,9 @@ class TuiApp implements TuiHandle {
       const state = store.getSnapshot()
       return buildStatusBarText({
         sessionId: options.sessionId,
-        provider: options.provider,
-        model: options.model,
+        provider: state.activeModel?.provider ?? options.provider,
+        model: state.activeModel?.model ?? options.model,
+        reasoningEffort: state.activeModel?.reasoningEffort,
         status: state.status,
         queuedCount: state.queued.length,
         presetLabel: state.preset?.current,

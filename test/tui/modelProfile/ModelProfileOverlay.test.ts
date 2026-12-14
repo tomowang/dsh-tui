@@ -34,6 +34,9 @@ function stubActions(): TuiActions {
     selectModel: vi.fn(),
     closeModelPicker: vi.fn(),
     setActiveModel: vi.fn(),
+    selectEffort: vi.fn(),
+    closeEffortPicker: vi.fn(),
+    applyModelSelection: vi.fn(),
     openTrajectory: vi.fn(),
     closeTrajectory: vi.fn(),
     openContext: vi.fn(),
@@ -214,6 +217,48 @@ describe('ModelProfileOverlay model picker', () => {
     const lines = overlay.render(80)
 
     expect(lines.some(line => line.includes('[no api key] [not registered]'))).toBe(true)
+  })
+
+  it('renders the reasoning-effort picker and applies Default or an explicit effort on enter', () => {
+    const actions = stubActions()
+    const { overlay, store } = openWith(actions, {
+      providers: [provider({})],
+      activeModel: { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' },
+      view: 'effort',
+      effortPicker: {
+        route: 'deepseek',
+        model: 'deepseek-reasoner',
+        efforts: [
+          { id: 'low', name: 'Low' },
+          { id: 'high', name: 'High', description: 'Deeper thinking' },
+        ],
+        defaultEffort: 'medium',
+        selected: 0,
+      },
+    })
+    vi.mocked(actions.selectEffort).mockImplementation((index: number) => {
+      const ov = store.getSnapshot().overlay
+      if (ov.kind !== 'modelProfile' || ov.modelProfile.effortPicker === undefined) return
+      const ep = ov.modelProfile.effortPicker
+      const clamped = Math.max(0, Math.min(ep.efforts.length, index))
+      store.updateModelProfile({ effortPicker: { ...ep, selected: clamped } })
+    })
+
+    const lines = overlay.render(80)
+    expect(lines.some(line => line.includes('Reasoning effort for deepseek/deepseek-reasoner'))).toBe(true)
+    expect(lines.some(line => line.includes('Default (medium)'))).toBe(true)
+    expect(lines.some(line => /● High — Deeper thinking.*\(active\)/.test(line))).toBe(true)
+
+    overlay.handleInput(ENTER)
+    expect(actions.applyModelSelection).toHaveBeenLastCalledWith('deepseek', 'deepseek-reasoner', undefined)
+
+    overlay.handleInput(DOWN)
+    overlay.handleInput(DOWN)
+    overlay.handleInput(ENTER)
+    expect(actions.applyModelSelection).toHaveBeenLastCalledWith('deepseek', 'deepseek-reasoner', 'high')
+
+    overlay.handleInput(ESC)
+    expect(actions.closeEffortPicker).toHaveBeenCalledTimes(1)
   })
 })
 

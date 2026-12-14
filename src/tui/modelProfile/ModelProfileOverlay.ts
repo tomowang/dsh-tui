@@ -15,7 +15,7 @@
 import type { Component } from '@earendil-works/pi-tui'
 import { Key, matchesKey } from '@earendil-works/pi-tui'
 import type { TuiActions } from '../actions.js'
-import type { ModelPickerState, ModelProfileOverlayState, TuiStore } from '../store.js'
+import type { EffortPickerState, ModelPickerState, ModelProfileOverlayState, TuiStore } from '../store.js'
 import { emptyMiniTextField, miniTextFieldInput, renderMiniTextField, type MiniTextFieldState } from '../miniTextField.js'
 import { clampModelIndex, type ModelEntry, type ProviderDraft } from './types.js'
 import { theme, fg } from '../theme.js'
@@ -96,6 +96,7 @@ export class ModelProfileOverlay implements Component {
     const overlay = this.store.getSnapshot().overlay
     if (overlay.kind !== 'modelProfile') return []
     const mp = overlay.modelProfile
+    if (mp.view === 'effort' && mp.effortPicker !== undefined) return this.renderEffortPicker(mp.effortPicker, mp)
     if (mp.view === 'picker' && mp.picker !== undefined) return this.renderPicker(mp.picker, mp)
     const draft = this.syncFormState(mp)
     if (draft !== undefined) return this.showModels ? this.renderModelListEditor(mp) : this.renderForm(draft, mp)
@@ -109,7 +110,8 @@ export class ModelProfileOverlay implements Component {
     if (busy && providers === undefined) lines.push(muted('Loading…'))
     providers?.forEach((row, index) => {
       const marker = row.configured ? '● ' : '○ '
-      const active = mp.activeModel?.provider === row.route ? ` (active: ${mp.activeModel.model})` : ''
+      const effortSuffix = mp.activeModel?.reasoningEffort === undefined ? '' : ` · ${mp.activeModel.reasoningEffort}`
+      const active = mp.activeModel?.provider === row.route ? ` (active: ${mp.activeModel.model}${effortSuffix})` : ''
       const noKey = row.apiKeyConfigured ? '' : ' [no api key]'
       const notRegistered = row.live ? '' : ' [not registered]'
       const confirm = this.confirmDelete === index ? ' — press d again to delete' : ''
@@ -179,7 +181,12 @@ export class ModelProfileOverlay implements Component {
       const isActive = mp.activeModel?.provider === picker.route && mp.activeModel.model === model.id
       const marker = isActive ? '● ' : '○ '
       const name = model.name === undefined || model.name === model.id ? '' : ` — ${model.name}`
-      const text = `${index === selected ? '› ' : '  '}${marker}${model.id}${name}${isActive ? ' (active)' : ''}`
+      const activeTag = !isActive
+        ? ''
+        : mp.activeModel?.reasoningEffort === undefined
+          ? ' (active)'
+          : ` (active · ${mp.activeModel.reasoningEffort})`
+      const text = `${index === selected ? '› ' : '  '}${marker}${model.id}${name}${activeTag}`
       lines.push(index === selected ? invert(text) : text)
     })
     if (models.length === 0) lines.push(muted('No models in this provider’s catalog.'))
@@ -205,6 +212,51 @@ export class ModelProfileOverlay implements Component {
     if (matchesKey(data, Key.enter)) {
       const model = row.models[clampModelIndex(picker.selected, row.models.length)]
       if (model !== undefined) this.actions.setActiveModel(picker.route, model.id)
+    }
+  }
+
+  /** Reasoning-effort pane shown after picking a model that advertises selectable efforts. */
+  private renderEffortPicker(ep: EffortPickerState, mp: ModelProfileOverlayState): string[] {
+    const rowCount = ep.efforts.length + 1
+    const selected = Math.min(ep.selected, rowCount - 1)
+    const isSameModel = mp.activeModel?.provider === ep.route && mp.activeModel.model === ep.model
+    const lines: string[] = [bold(secondary(`Reasoning effort for ${ep.route}/${ep.model}`))]
+    if (mp.error !== undefined) lines.push(errorColor(mp.error))
+
+    const defaultActive = isSameModel && mp.activeModel?.reasoningEffort === undefined
+    const defaultHint = ep.defaultEffort === undefined ? '' : ` (${ep.defaultEffort})`
+    const defaultText = `${selected === 0 ? '› ' : '  '}${defaultActive ? '● ' : '○ '}Default${defaultHint}${defaultActive ? ' (active)' : ''}`
+    lines.push(selected === 0 ? invert(defaultText) : defaultText)
+
+    ep.efforts.forEach((effort, index) => {
+      const rowIndex = index + 1
+      const isActive = isSameModel && mp.activeModel?.reasoningEffort === effort.id
+      const desc = effort.description === undefined ? '' : ` — ${effort.description}`
+      const text = `${rowIndex === selected ? '› ' : '  '}${isActive ? '● ' : '○ '}${effort.name}${desc}${isActive ? ' (active)' : ''}`
+      lines.push(rowIndex === selected ? invert(text) : text)
+    })
+    lines.push(muted('↑↓ select · enter apply · esc back'))
+    return lines
+  }
+
+  private handleEffortInput(data: string, ep: EffortPickerState): void {
+    if (matchesKey(data, Key.escape)) {
+      this.actions.closeEffortPicker()
+      return
+    }
+    if (matchesKey(data, Key.up)) {
+      this.actions.selectEffort(ep.selected - 1)
+      return
+    }
+    if (matchesKey(data, Key.down)) {
+      this.actions.selectEffort(ep.selected + 1)
+      return
+    }
+    if (matchesKey(data, Key.enter)) {
+      const rowCount = ep.efforts.length + 1
+      const index = clampModelIndex(ep.selected, rowCount)
+      const effort = index === 0 ? undefined : ep.efforts[index - 1]?.id
+      this.actions.applyModelSelection(ep.route, ep.model, effort)
     }
   }
 
@@ -371,6 +423,10 @@ export class ModelProfileOverlay implements Component {
     const overlay = this.store.getSnapshot().overlay
     if (overlay.kind !== 'modelProfile') return
     const mp = overlay.modelProfile
+    if (mp.view === 'effort' && mp.effortPicker !== undefined) {
+      this.handleEffortInput(data, mp.effortPicker)
+      return
+    }
     if (mp.view === 'picker' && mp.picker !== undefined) {
       this.handlePickerInput(data, mp.picker, mp)
       return

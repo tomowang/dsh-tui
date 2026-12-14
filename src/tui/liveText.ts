@@ -28,6 +28,8 @@ export interface StatusBarParams {
   readonly sessionId: string
   readonly provider: string
   readonly model: string
+  /** Active explicit reasoning effort, or `undefined` when using the provider/adapter default. */
+  readonly reasoningEffort?: string
   readonly status: AgentStatus
   readonly queuedCount: number
   /** Current agent preset's display label, or `undefined` without a mounted preset service. */
@@ -39,13 +41,14 @@ export interface StatusBarParams {
 }
 
 export function buildStatusBarText(params: StatusBarParams): string {
-  const { sessionId, provider, model, status, queuedCount, presetLabel, eventCount, spinnerChar } = params
+  const { sessionId, provider, model, reasoningEffort, status, queuedCount, presetLabel, eventCount, spinnerChar } = params
   const queuedSuffix = queuedCount > 0 ? ` · ${queuedCount} queued` : ''
   const presetSegment = presetLabel === undefined ? '' : ` · ${presetLabel}`
+  const effortSuffix = reasoningEffort === undefined ? '' : ` (${reasoningEffort})`
   const spinnerPart = status === 'running' ? spinnerChar : ''
   return (
     dim(`session ${stripSessionIdPrefix(sessionId)} · `) +
-    accent(`${provider}/${model}`) +
+    accent(`${provider}/${model}${effortSuffix}`) +
     dim(`${presetSegment} · ${spinnerPart} ${status}${queuedSuffix} · ${eventCount} events`)
   )
 }

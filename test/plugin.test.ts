@@ -41,10 +41,11 @@ async function start(resume?: string) {
     }],
   }
   const selected = { provider: 'saved-provider', model: 'saved-model' }
+  const modelSelect = vi.fn()
   const agent = {
     session, ctx: scoped, status: 'idle',
     inbox: { nextStep: [], nextTurn: [] },
-    model: { current: () => selected },
+    model: { current: () => selected, select: modelSelect },
     whenIdle: async () => {},
   }
   const create = vi.fn(async ({ setup }) => {
@@ -65,16 +66,22 @@ async function start(resume?: string) {
     yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Fix authentication' } }
   })
   const toolGet = vi.fn(() => undefined)
+  const resolveModelInfo = vi.fn(async () => ({ provider: 'saved-provider', model: 'saved-model', reasoning: undefined as { efforts: Array<{ id: string; name: string }>; defaultEffort?: string } | undefined }))
+  const resolveCallConfig = vi.fn(async () => ({}))
+  const saveSelection = vi.fn(async () => {})
   const services = {
     appExit: exit,
     agents: { create, resume: create },
     sessions: {},
     tools: { get: toolGet },
-    agentDefaultModel: { currentSelection: () => ({ provider: 'default-provider', model: 'default-model', reasoningEffort: 'off' }) },
+    agentDefaultModel: {
+      currentSelection: () => ({ provider: 'default-provider', model: 'default-model', reasoningEffort: 'off' }),
+      saveSelection,
+    },
     sessionProjections: { getProjections, getProjectionsFromCache, onChanged: () => () => {} },
     sessionPersistence: { list: listPersistence, open: openPersistence },
     sessionTitle: { rename },
-    llm: { stream },
+    llm: { stream, resolveModelInfo, resolveCallConfig },
     subagents: { listDescendants: async () => [
       { kind: 'child', id: 'named-child', name: 'reviewer', label: 'Review code', mode: 'continuable', activity: 'running', hasChildren: false, depth: 1 },
       { kind: 'child', id: 'legacy-child', label: 'Old child', mode: 'one-shot', activity: 'inactive', hasChildren: false, depth: 1 },
@@ -89,7 +96,7 @@ async function start(resume?: string) {
   await vi.waitFor(() => expect(mountTui).toHaveBeenCalledOnce())
   expect(exit).not.toHaveBeenCalled()
   const options: MountOptions = vi.mocked(mountTui).mock.calls[0][0]
-  return { options, agent, create, getProjections, getProjectionsFromCache, listPersistence, openPersistence, stream, rename, toolGet }
+  return { options, agent, modelSelect, create, getProjections, getProjectionsFromCache, listPersistence, openPersistence, stream, resolveModelInfo, resolveCallConfig, saveSelection, rename, toolGet }
 }
 
 describe('DSH release integration', () => {
@@ -162,5 +169,33 @@ describe('DSH release integration', () => {
     expect(getProjectionsFromCache).toHaveBeenCalledTimes(2)
     expect(openPersistence).toHaveBeenCalledTimes(1)
     expect(openPersistence).toHaveBeenCalledWith('session-miss', 'read')
+  })
+
+  it('opens the reasoning-effort picker for reasoning models and switches the live session model', async () => {
+    const { options, modelSelect, resolveModelInfo, resolveCallConfig, saveSelection } = await start('existing')
+    options.store.openModelProfile()
+    resolveModelInfo.mockResolvedValueOnce({
+      provider: 'deepseek',
+      model: 'deepseek-reasoner',
+      reasoning: {
+        efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }],
+        defaultEffort: 'medium',
+      },
+    })
+
+    options.actions.setActiveModel('deepseek', 'deepseek-reasoner')
+    await vi.waitFor(() => {
+      const overlay = options.store.getSnapshot().overlay
+      expect(overlay.kind).toBe('modelProfile')
+      if (overlay.kind === 'modelProfile') expect(overlay.modelProfile.view).toBe('effort')
+    })
+
+    options.actions.applyModelSelection('deepseek', 'deepseek-reasoner', 'high')
+    await vi.waitFor(() => expect(saveSelection).toHaveBeenCalled())
+    expect(resolveCallConfig).toHaveBeenCalledWith({ provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' })
+    expect(modelSelect).toHaveBeenCalledWith({ provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' })
+    expect(options.store.getSnapshot().activeModel).toEqual({
+      provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high',
+    })
   })
 })
