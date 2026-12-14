@@ -33,12 +33,21 @@ async function start(resume?: string) {
   const ctx = new Context()
   const scoped = new Context()
   const exit = vi.fn()
+  const forkData = vi.fn(async (childId: string) => ({
+    header: { id: childId },
+    close: vi.fn(async () => {}),
+  }))
+  const sessionEvents = [
+    {
+      type: 'user/message', seq: 0, time: 0,
+      data: createUserMessage({ content: [{ type: 'text', text: 'Fix authentication' }], source: { kind: 'user' } }),
+    },
+    { type: 'turn/end', seq: 1, time: 1, data: { turn: 1 } },
+  ]
   const session = {
     id: 'session-existing',
-    snapshotEvents: () => [{
-      type: 'user/message', seq: 1, time: 0,
-      data: createUserMessage({ content: [{ type: 'text', text: 'Fix authentication' }], source: { kind: 'user' } }),
-    }],
+    snapshotEvents: () => sessionEvents,
+    readonlyView: () => ({ fork: forkData }),
   }
   const selected = { provider: 'saved-provider', model: 'saved-model' }
   const modelSelect = vi.fn()
@@ -46,11 +55,20 @@ async function start(resume?: string) {
     session, ctx: scoped, status: 'idle',
     inbox: { nextStep: [], nextTurn: [] },
     model: { current: () => selected, select: modelSelect },
+    cancel: vi.fn(),
     whenIdle: async () => {},
   }
   const create = vi.fn(async ({ setup }) => {
     await setup(scoped, agent)
     return { agent, dispose: async () => {} }
+  })
+  const createFromData = vi.fn(async (data: { header: { id: string } }, { setup }: { setup: (c: Context, a: unknown) => Promise<void> }) => {
+    const childAgent = {
+      ...agent,
+      session: { id: data.header.id, snapshotEvents: () => sessionEvents, readonlyView: () => ({ fork: forkData }) },
+    }
+    await setup(scoped, childAgent)
+    return { agent: childAgent, dispose: async () => {} }
   })
   const getProjections = vi.fn(() => ({ values: { title: 'Existing title', goal: null } }))
   const getProjectionsFromCache = vi.fn((_header: { id: string }, _keys?: readonly string[]) => undefined as { values: { title?: string | null } } | undefined)
@@ -71,8 +89,8 @@ async function start(resume?: string) {
   const saveSelection = vi.fn(async () => {})
   const services = {
     appExit: exit,
-    agents: { create, resume: create },
-    sessions: {},
+    agents: { create, resume: create, createFromData },
+    sessions: { flush: vi.fn(async () => {}) },
     tools: { get: toolGet },
     agentDefaultModel: {
       currentSelection: () => ({ provider: 'default-provider', model: 'default-model', reasoningEffort: 'off' }),
@@ -96,7 +114,7 @@ async function start(resume?: string) {
   await vi.waitFor(() => expect(mountTui).toHaveBeenCalledOnce())
   expect(exit).not.toHaveBeenCalled()
   const options: MountOptions = vi.mocked(mountTui).mock.calls[0][0]
-  return { options, agent, modelSelect, create, getProjections, getProjectionsFromCache, listPersistence, openPersistence, stream, resolveModelInfo, resolveCallConfig, saveSelection, rename, toolGet }
+  return { options, agent, modelSelect, create, createFromData, forkData, getProjections, getProjectionsFromCache, listPersistence, openPersistence, stream, resolveModelInfo, resolveCallConfig, saveSelection, rename, toolGet }
 }
 
 describe('DSH release integration', () => {
@@ -197,5 +215,19 @@ describe('DSH release integration', () => {
     expect(options.store.getSnapshot().activeModel).toEqual({
       provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high',
     })
+  })
+
+  it('forks the current session at its latest completed turn and switches to the child', async () => {
+    const { options, forkData, createFromData } = await start('existing')
+    options.actions.fork()
+    await vi.waitFor(() => expect(createFromData).toHaveBeenCalledOnce())
+    expect(forkData).toHaveBeenCalledWith(
+      expect.stringMatching(/^session-/),
+      { at: 1, meta: {} },
+    )
+    expect(vi.mocked(mountTui)).toHaveBeenCalledTimes(2)
+    const childOptions: MountOptions = vi.mocked(mountTui).mock.calls[1][0]
+    expect(childOptions.sessionId).not.toBe('session-existing')
+    expect(childOptions.store.getSnapshot().notice).toMatch(/^forked from existing → /)
   })
 })

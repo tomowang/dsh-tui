@@ -34,7 +34,8 @@ import { GoalError } from '@deepseek-ai/dsh-goal'
 import type { GoalProjection, GoalRef, GoalView } from '@deepseek-ai/dsh-goal'
 import type {} from '@deepseek-ai/dsh-plan-mode'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SettingsPathOp } from '@deepseek-ai/dsh-settings'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
@@ -176,6 +177,24 @@ function presetText(preset: { id: string, name?: string, description?: string })
 /** Whether `session` has run no turn yet — the only state a preset switch is accepted in, mirroring the harness's own `sessionBlank`. */
 function sessionBlank(session: Session): boolean {
   return !session.snapshotEvents().some(event => event.type === 'turn/start')
+}
+
+/**
+ * Latest inclusive event seq covering the last completed turn (plus trailing
+ * post-turn metadata such as titles or model selections, stopping before any
+ * next turn or inbox mutation), mirroring `dsh-api-session-controller`'s fork
+ * boundary selection. Returns `undefined` when no turn has completed yet.
+ */
+function latestCompletedPrefixBoundary(events: readonly SessionEvent[]): SessionSeq | undefined {
+  const lastTurnEnd = events.findLast(event => event.type === 'turn/end')
+  if (lastTurnEnd === undefined) return undefined
+  let boundary = lastTurnEnd.seq
+  for (const next of events.slice(boundary + 1)) {
+    if (next.type === 'turn/start' || (next.type === 'user/message' && next.surfaceOp === 'append')
+      || next.type === 'agent/inbox/spliced') break
+    boundary = next.seq
+  }
+  return boundary
 }
 
 /** Join one direct `ctx.subagents.listDescendants()` entry into the agents-strip's plain row shape. */
@@ -960,20 +979,24 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
     return slug === '' ? undefined : slug
   }
 
-  /** Create (or resume) one Agent, wire its listeners to a fresh store, and mount a fresh Ink tree. */
-  async function attachSession(resumeId: string | undefined): Promise<CurrentSession> {
+  type AttachTarget =
+    | { readonly kind: 'fresh' }
+    | { readonly kind: 'resume'; readonly sessionId: string }
+    | { readonly kind: 'fork'; readonly data: SessionData; readonly agentPreset: string | undefined }
+
+  /** Create, resume, or attach a forked Agent, wire its listeners to a fresh store, and mount a fresh TUI. */
+  async function attachSession(target: AttachTarget): Promise<CurrentSession> {
     const selection = defaultModel.currentSelection()
     const agentOptions = { ...selection }
 
     // Only a fresh session adopts `config.agentPreset`/the deployment default —
-    // a resumed session keeps whatever its persisted header (or a later
-    // `agent-preset/selected` event) already recorded, exactly like `--resume`
-    // already ignores model-selection flags in favor of the persisted state. It
-    // still has to JOIN that preset in `setup`, though: with presets mounted,
-    // the preset owns every model-facing tool (see `setup` below).
+    // a resumed or forked session keeps whatever its own log/header records,
+    // exactly like `--resume` ignores model-selection flags in favor of the
+    // persisted state. It still has to JOIN that preset in `setup`, though:
+    // with presets mounted, the preset owns every model-facing tool.
     let resolvedPreset: AgentPreset | undefined
     let presetNotice: string | undefined
-    if (resumeId === undefined) {
+    if (target.kind === 'fresh') {
       if (presets !== undefined) {
         try {
           resolvedPreset = await presets.resolve(config.agentPreset)
@@ -989,16 +1012,15 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
     const setup = async (agentCtx: Context, agent: Agent): Promise<void> => {
       installModelSelection(agentCtx)
       if (presets === undefined) return
-      // A fresh session joins the preset resolved above (the config flag or the
-      // deployment default). A resumed one joins the preset its own log records —
-      // the `agentPreset` projection, so a later `/presets` switch counts, and
-      // not this launch's `--agent-preset`. Joining it is what gives the agent
-      // its tools: `cordis.patch.yml` disables dsh-base's host-plane copies, so
-      // the preset is the only thing that supplies them.
-      const presetId = resumeId === undefined
+      // A fresh session joins the preset resolved above; a forked session joins
+      // the parent's recorded/composed preset; a resumed session joins the
+      // preset its own log records (`agentPreset` projection).
+      const presetId = target.kind === 'fresh'
         ? resolvedPreset?.id
-        : projectionValues(agent.session)?.agentPreset ?? undefined
-      if (resumeId === undefined && presetId === undefined) return
+        : target.kind === 'fork'
+          ? target.agentPreset
+          : projectionValues(agent.session)?.agentPreset ?? undefined
+      if (target.kind !== 'resume' && presetId === undefined) return
       try {
         await presets.mount(agentCtx, presetId)
       } catch (error) {
@@ -1011,18 +1033,20 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
     // `disposeAgent`) — detaching it from the result object is the intended
     // usage, not an accidental `this` loss.
     // eslint-disable-next-line @typescript-eslint/unbound-method
-    const { agent, dispose } = resumeId !== undefined
+    const { agent, dispose } = target.kind === 'resume'
       // `resume` loads the persisted log through `ctx.sessionPersistence`
       // before booting the agent on it; `create` never touches persistence,
       // so pointing it at an existing id (the old behavior here) built a
       // near-empty session that collided with the real log on first write.
-      ? await agents.resume({ resumeSessionId: SessionId(ensureSessionIdPrefix(resumeId)), agentOptions, setup })
-      : await agents.create({
-          sessionId: SessionId(`session-${randomUUID()}`),
-          meta: { cwd: process.cwd(), ...(resolvedPreset === undefined ? {} : { agentPreset: resolvedPreset.id }) },
-          agentOptions,
-          setup,
-        })
+      ? await agents.resume({ resumeSessionId: SessionId(ensureSessionIdPrefix(target.sessionId)), agentOptions, setup })
+      : target.kind === 'fork'
+        ? await agents.createFromData(target.data, { mode: 'create', agentOptions, setup })
+        : await agents.create({
+            sessionId: SessionId(`session-${randomUUID()}`),
+            meta: { cwd: process.cwd(), ...(resolvedPreset === undefined ? {} : { agentPreset: resolvedPreset.id }) },
+            agentOptions,
+            setup,
+          })
     await agent.whenIdle()
     const activeSelection = agent.model.current() ?? selection
 
@@ -1246,6 +1270,9 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
           return
         }
         void resumeSession(trimmedId)
+      },
+      fork() {
+        void forkSession()
       },
       openResume() {
         if (sessionPersistence === undefined) {
@@ -1719,7 +1746,11 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
     return { agent, store, instance, disposeAgent: dispose, unsubscribers, closing: false, agentDetailUnsubscribe: undefined }
   }
 
-  let current = await attachSession(typeof config.resume === 'string' ? config.resume : undefined)
+  let current = await attachSession(
+    typeof config.resume === 'string'
+      ? { kind: 'resume', sessionId: config.resume }
+      : { kind: 'fresh' },
+  )
 
   // `dsh --profile tui --resume` (no id) opens the same picker bare
   // `/resume` opens, against the fresh session `attachSession` just mounted
@@ -1778,7 +1809,7 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
   async function clearSession(): Promise<void> {
     if (current.closing) return
     await detachSession(current)
-    current = await attachSession(undefined)
+    current = await attachSession({ kind: 'fresh' })
   }
 
   /**
@@ -1799,11 +1830,57 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
     if (current.closing) return
     await detachSession(current)
     try {
-      current = await attachSession(sessionId)
+      current = await attachSession({ kind: 'resume', sessionId })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      current = await attachSession(undefined)
+      current = await attachSession({ kind: 'fresh' })
       current.store.setNotice(`resume failed: ${message}; started a new session instead`)
+    }
+  }
+
+  /**
+   * Branch the live session at its latest completed turn into a new persisted
+   * session via `session.readonlyView().fork(...)` + `ctx.agents.createFromData(...)`,
+   * then switch the terminal to the forked child. Forking the data happens
+   * *before* detaching the current session so an unavailable/failed fork leaves
+   * the live session untouched.
+   */
+  async function forkSession(): Promise<void> {
+    if (current.closing) return
+    const boundary = latestCompletedPrefixBoundary(current.agent.session.snapshotEvents())
+    if (boundary === undefined) {
+      current.store.setNotice('nothing to fork yet — complete at least one turn first')
+      return
+    }
+    const sourceId = current.agent.session.id
+    const inheritedPreset = presets === undefined
+      ? undefined
+      : projectionValues(current.agent.session)?.agentPreset ?? presets.composedPreset(current.agent.ctx)
+    const childId = SessionId(`session-${randomUUID()}`)
+    let childData: SessionData
+    try {
+      childData = await current.agent.session.readonlyView().fork(childId, {
+        at: boundary,
+        meta: {
+          ...(inheritedPreset === undefined ? {} : { agentPreset: inheritedPreset }),
+        },
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      current.store.setNotice(`fork failed: ${message}`)
+      return
+    }
+    await detachSession(current)
+    try {
+      current = await attachSession({ kind: 'fork', data: childData, agentPreset: inheritedPreset })
+      current.store.setNotice(
+        `forked from ${stripSessionIdPrefix(String(sourceId))} → ${stripSessionIdPrefix(String(childId))}`,
+      )
+    } catch (error) {
+      await childData.close().catch(() => {})
+      const message = error instanceof Error ? error.message : String(error)
+      current = await attachSession({ kind: 'fresh' })
+      current.store.setNotice(`fork failed: ${message}; started a new session instead`)
     }
   }
 

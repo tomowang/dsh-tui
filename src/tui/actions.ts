@@ -38,6 +38,8 @@ export interface TuiActions {
   rename(title: string): void
   /** `/resume <id>` flushes the current session and attaches the persisted one in a fresh screen (a resume failure falls back to a brand-new session with a notice); bare `/resume` opens the session picker instead. */
   resume(sessionId: string): void
+  /** Branch the current session at its latest completed turn into a new session and switch to it. */
+  fork(): void
   /** Start (or no-op if already loaded/loading) the background load backing the `@`-mention dropdown. */
   ensureFileIndex(): void
 
