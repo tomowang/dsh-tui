@@ -34,8 +34,45 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
 /** Widest command text, so the dropdown can pad every row's description to the same column. */
 export const SLASH_COMMAND_WIDTH = Math.max(...SLASH_COMMANDS.map(c => c.command.length))
 
+/**
+ * Match `needle` as an ordered subsequence of `haystack` (both lowercase).
+ * Returns a lower-is-better rank (total gap + start offset) or `undefined`
+ * when `needle` is not a subsequence.
+ */
+function fuzzySubsequenceScore(needle: string, haystack: string): number | undefined {
+  let hi = 0
+  let first = -1
+  let gaps = 0
+  let prev = -1
+  for (let ni = 0; ni < needle.length; ni++) {
+    const ch = needle[ni]
+    const found = haystack.indexOf(ch, hi)
+    if (found < 0) return undefined
+    if (first < 0) first = found
+    if (prev >= 0) gaps += found - prev - 1
+    prev = found
+    hi = found + 1
+  }
+  return gaps * 10 + (first < 0 ? 0 : first)
+}
+
 export function matchSlashCommands(query: string): readonly SlashCommand[] {
-  return SLASH_COMMANDS.filter(c => c.command.startsWith(query))
+  if (query === '' || query === '/') return SLASH_COMMANDS
+  const lower = query.toLowerCase()
+  const needle = lower.startsWith('/') ? lower.slice(1) : lower
+  const prefix: SlashCommand[] = []
+  const fuzzy: Array<{ cmd: SlashCommand; score: number }> = []
+  for (const cmd of SLASH_COMMANDS) {
+    const name = cmd.command.slice(1).toLowerCase()
+    if (name.startsWith(needle)) {
+      prefix.push(cmd)
+    } else {
+      const score = fuzzySubsequenceScore(needle, name)
+      if (score !== undefined) fuzzy.push({ cmd, score })
+    }
+  }
+  fuzzy.sort((a, b) => a.score - b.score)
+  return [...prefix, ...fuzzy.map(entry => entry.cmd)]
 }
 
 export function commandQuery(value: string): { isCommandMode: boolean; matches: readonly SlashCommand[] } {

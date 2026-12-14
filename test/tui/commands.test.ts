@@ -59,8 +59,10 @@ function totalCalls(actions: TuiActions): number {
 }
 
 describe('matchSlashCommands', () => {
-  it('filters by prefix', () => {
-    expect(matchSlashCommands('/m').map(c => c.command)).toEqual(['/model'])
+  it('ranks prefix matches ahead of fuzzy matches', () => {
+    const matches = matchSlashCommands('/m').map(c => c.command)
+    expect(matches[0]).toBe('/model')
+    expect(matches).toContain('/compact')
   })
 
   it('matches every command against the bare slash', () => {
@@ -71,12 +73,19 @@ describe('matchSlashCommands', () => {
     expect(matchSlashCommands('/compact').map(c => c.command)).toEqual(['/compact'])
   })
 
+  it('matches fuzzy subsequences like /cpt -> /compact and /trj -> /trajectory', () => {
+    expect(matchSlashCommands('/cpt').map(c => c.command)).toEqual(['/compact'])
+    expect(matchSlashCommands('/trj').map(c => c.command)).toEqual(['/trajectory'])
+    expect(matchSlashCommands('/fk').map(c => c.command)).toEqual(['/fork'])
+  })
+
   it('returns nothing for a non-matching query', () => {
     expect(matchSlashCommands('/nope')).toEqual([])
   })
 
-  it('is case-sensitive', () => {
-    expect(matchSlashCommands('/M')).toEqual([])
+  it('is case-insensitive', () => {
+    expect(matchSlashCommands('/M')[0]?.command).toBe('/model')
+    expect(matchSlashCommands('/CPT').map(c => c.command)).toEqual(['/compact'])
   })
 
   it('matches /plan against its own full text', () => {
