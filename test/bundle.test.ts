@@ -26,9 +26,9 @@ function allRows(rows: EntryOptions[]): EntryOptions[] {
 }
 
 describe('published DSH base bundle compatibility', () => {
-  it('applies every patch target without warnings and declares all four presets', () => {
+  it('applies every patch target without warnings and declares all five presets', () => {
     expect(warnings.mock.calls).toEqual([])
-    expect(presets.map(row => row.config.id)).toEqual(['standard', 'ptc', 'minimal', 'cordis'])
+    expect(presets.map(row => row.config.id)).toEqual(['standard', 'chat', 'ptc', 'minimal', 'cordis'])
     expect(composed.find(row => row.id === 'hmr')?.disabled).toBe(true)
     expect(composed.find(row => row.id === 'tool-agent-team')?.disabled).not.toBe(true)
   })

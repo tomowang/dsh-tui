@@ -203,3 +203,4 @@ minimumReleaseAgeExclude:
   - '@deepseek-ai/dsh-util-bwrap@0.3.0-rc.2'
   - '@deepseek-ai/dsh-util-file-operations@0.3.0-rc.2'
   - '@deepseek-ai/dsh-working-directory-context@0.3.0-rc.2'
+  - '@deepseek-ai/dsh-latest-reminder@0.3.0-rc.2'
