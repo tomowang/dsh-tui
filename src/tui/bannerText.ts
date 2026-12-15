@@ -6,7 +6,7 @@
  * @module @tomowang/dsh-tui/tui/bannerText
  */
 
-import { truncate } from '../render.js'
+import { truncateToWidth, visibleWidth } from '@earendil-works/pi-tui'
 import { LOGO_HALF_BLOCK } from './logoArt.generated.js'
 import { theme, fg } from './theme.js'
 
@@ -23,20 +23,13 @@ const bold = (s: string): string => `${ESC}1m${s}${ESC}0m`
 const dim = fg(theme.muted)
 const primary = fg(theme.primary)
 
-// eslint-disable-next-line no-control-regex -- \x1b deliberately matches the ANSI escape byte, not a typo.
-const ANSI_RE = /\x1b\[[0-9;?]*[a-zA-Z]/g
-const visibleWidth = (s: string): number => s.replace(ANSI_RE, '').length
 const padVisible = (s: string, width: number): string => s + ' '.repeat(Math.max(0, width - visibleWidth(s)))
 
 const LOGO_WIDTH = 16
 const LOGO_MARGIN = 2 // spaces on each side of the logo within the left column
 const LEFT_WIDTH = LOGO_WIDTH + LOGO_MARGIN * 2
-const MIN_WIDTH = 56
+const MIN_SPLIT_WIDTH = 56
 const MAX_WIDTH = 96
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
-}
 
 /** Pads `rows` with blank lines, split evenly top/bottom, to reach `height`. */
 function centerRows(rows: readonly string[], height: number): string[] {
@@ -47,11 +40,13 @@ function centerRows(rows: readonly string[], height: number): string[] {
 }
 
 function topBorder(title: string, total: number): string {
-  const inner = total - 2
-  const label = ` ${title} `
-  const leftDashes = 3
-  const rightDashes = Math.max(1, inner - leftDashes - label.length)
-  return `╭${'─'.repeat(leftDashes)}${primary(label)}${'─'.repeat(rightDashes)}╮`
+  const inner = Math.max(1, total - 2)
+  const maxLabel = Math.max(0, inner - 2)
+  const label = maxLabel === 0 ? '' : truncateToWidth(` ${title} `, maxLabel)
+  const labelWidth = visibleWidth(label)
+  const leftDashes = Math.min(3, Math.max(0, inner - labelWidth))
+  const rightDashes = Math.max(0, inner - leftDashes - labelWidth)
+  return `╭${'─'.repeat(leftDashes)}${label === '' ? '' : primary(label)}${'─'.repeat(rightDashes)}╮`
 }
 
 function buildLeftColumn(): string[] {
@@ -59,12 +54,13 @@ function buildLeftColumn(): string[] {
   return LOGO_HALF_BLOCK.map(line => margin + padVisible(line, LOGO_WIDTH) + margin)
 }
 
-function buildRightColumn(content: BannerContent, width: number): string[] {
+function buildInfoRows(content: BannerContent, width: number): string[] {
+  const safeWidth = Math.max(1, width)
   return [
-    bold(primary('DeepSeek Harness')),
+    bold(primary(truncateToWidth('DeepSeek Harness', safeWidth))),
     '',
-    dim(`${content.provider}/${content.model}`),
-    dim(truncate(content.cwd, width)),
+    dim(truncateToWidth(`${content.provider}/${content.model}`, safeWidth)),
+    dim(truncateToWidth(content.cwd, safeWidth)),
   ]
 }
 
@@ -72,16 +68,24 @@ function buildRightColumn(content: BannerContent, width: number): string[] {
  * Builds the full multi-line banner text, sized to the given terminal
  * width: title bar, then a fixed-width logo column beside a session-info
  * column (vertically centered against each other), then the bottom border.
+ * On narrow terminals (< 56 cols), collapses to a single-column box so it
+ * never overflows the viewport width.
  */
 export function buildBannerText(content: BannerContent, columns: number): string {
-  const total = clamp(columns, MIN_WIDTH, MAX_WIDTH)
+  const total = Math.max(12, Math.min(MAX_WIDTH, columns))
   const inner = total - 2
   const top = topBorder(`dsh-tui v${content.version}`, total)
   const bottom = `╰${'─'.repeat(inner)}╯`
 
+  if (total < MIN_SPLIT_WIDTH) {
+    const infoWidth = Math.max(1, inner - 2)
+    const body = buildInfoRows(content, infoWidth).map(line => `│ ${padVisible(line, infoWidth)} │`)
+    return [top, ...body, bottom].join('\n')
+  }
+
   const rightWidth = inner - LEFT_WIDTH - 1
   const left = buildLeftColumn()
-  const right = buildRightColumn(content, rightWidth)
+  const right = buildInfoRows(content, rightWidth)
   const height = Math.max(left.length, right.length)
   const leftRows = centerRows(left, height)
   const rightRows = centerRows(right, height)

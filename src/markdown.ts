@@ -8,6 +8,7 @@
  * @module @tomowang/dsh-tui/markdown
  */
 
+import { visibleWidth } from '@earendil-works/pi-tui'
 import { safeHyperlinkUrl } from './sanitize.js'
 import { theme, fg } from './tui/theme.js'
 
@@ -123,31 +124,9 @@ function parseTableSeparator(line: string): TableAlign[] | null {
   return aligns
 }
 
-/** Every escape this module's own `fg`/`bold`/`italic`/`strike`/`underline`/`hyperlink` helpers emit: SGR sequences and OSC 8 hyperlinks (BEL- or ST-terminated). */
-// eslint-disable-next-line no-control-regex -- matching the ANSI escapes this module's own styling helpers emit requires their literal control bytes.
-const ANSI_RE = /\x1b\][^\x07]*\x07|\x1b\][^\x1b]*\x1b\\|\x1b\[[0-9;]*m/g
-
-/**
- * Visible length of an already-styled cell: ANSI escapes have string length
- * but no on-screen width, so measuring `styled.length` directly would
- * overcount by however many escape bytes the cell's markup produced.
- * Stripping them first — rather than measuring the pre-styling raw source
- * — also fixes the companion bug that source length would otherwise cause:
- * `**bold**`'s raw text is 4 characters longer than what it renders as, so
- * a column sized from raw source overcounts a bold cell's true width, and
- * that same bold cell then looks "wide enough" and gets under-padded
- * relative to its plain siblings. Like the rest of this module, "visible"
- * means UTF-16 code units after stripping escapes, not a true display-width
- * count, so a wide/astral cell (CJK, emoji) can still under-pad — a known
- * limitation shared with the fixed-width horizontal rule below.
- */
-function visibleLength(styled: string): number {
-  return styled.replace(ANSI_RE, '').length
-}
-
-/** Pad an already-styled cell out to `width`, measuring by `visibleLength` rather than `styled.length`. */
+/** Pad an already-styled cell out to `width`, measuring terminal display columns (ANSI/OSC-8 aware, double-width CJK/emoji aware). */
 function padCell(styled: string, width: number, align: TableAlign): string {
-  const gap = Math.max(0, width - visibleLength(styled))
+  const gap = Math.max(0, width - visibleWidth(styled))
   if (align === 'right') return ' '.repeat(gap) + styled
   if (align === 'center') {
     const left = Math.floor(gap / 2)
@@ -201,7 +180,7 @@ export function renderMarkdown(text: string): string {
 
         const columns = Math.max(styledHeader.length, ...styledRows.map(row => row.length), aligns.length)
         const widths = Array.from({ length: columns }, (_, col) =>
-          Math.max(visibleLength(styledHeader[col] ?? ''), ...styledRows.map(row => visibleLength(row[col] ?? ''))))
+          Math.max(visibleWidth(styledHeader[col] ?? ''), ...styledRows.map(row => visibleWidth(row[col] ?? ''))))
         const columnAligns = Array.from({ length: columns }, (_, col) => aligns[col] ?? 'left')
 
         out.push(formatTableRow(styledHeader, widths, columnAligns, true))

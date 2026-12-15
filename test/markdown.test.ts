@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { visibleWidth } from '@earendil-works/pi-tui'
 import { looksLikeMarkdown, renderMarkdown } from '../src/markdown.js'
 
 const ESC = '\x1b['
@@ -229,6 +230,19 @@ describe('renderMarkdown', () => {
     expect(lines).toHaveLength(4)
     expect(out).toContain('short')
     expect(out).toContain('extra')
+  })
+
+  it('aligns CJK table columns by display width rather than UTF-16 length', () => {
+    const table = [
+      '| Name | Note |',
+      '| --- | --- |',
+      '| 中文 | ok |',
+      '| abcd | test |',
+    ].join('\n')
+    const lines = renderMarkdown(table).split('\n')
+    expect(lines).toHaveLength(4)
+    const widths = lines.map(line => visibleWidth(line))
+    expect(new Set(widths).size).toBe(1)
   })
 
   it('handles a mixed document with headers, lists, and code together', () => {

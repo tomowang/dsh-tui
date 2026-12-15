@@ -17,7 +17,7 @@ import { stripSessionIdPrefix } from '../sessionId.js'
 import type { PermissionState } from './store.js'
 import type { SubagentRow } from './agents/types.js'
 import { theme, fg } from './theme.js'
-import { sanitizeTitle } from '../sanitize.js'
+import { sanitizeTerminalText, sanitizeTitle } from '../sanitize.js'
 
 const dim = fg(theme.muted)
 const success = fg(theme.success)
@@ -45,19 +45,21 @@ export function buildStatusBarText(params: StatusBarParams): string {
   const queuedSuffix = queuedCount > 0 ? ` · ${queuedCount} queued` : ''
   const presetSegment = presetLabel === undefined ? '' : ` · ${presetLabel}`
   const effortSuffix = reasoningEffort === undefined ? '' : ` (${reasoningEffort})`
-  const spinnerPart = status === 'running' ? spinnerChar : ''
+  const statusPart = status === 'running' ? `${spinnerChar} ${status}` : status
   return (
     dim(`session ${stripSessionIdPrefix(sessionId)} · `) +
     accent(`${provider}/${model}${effortSuffix}`) +
-    dim(`${presetSegment} · ${spinnerPart} ${status}${queuedSuffix} · ${eventCount} events`)
+    dim(`${presetSegment} · ${statusPart}${queuedSuffix} · ${eventCount} events`)
   )
 }
 
 function previewOf(message: UserMessage): string {
-  const text = message.content
-    .filter(block => block.type === 'text')
-    .map(block => block.text)
-    .join('')
+  const text = sanitizeTerminalText(
+    message.content
+      .filter(block => block.type === 'text')
+      .map(block => block.text)
+      .join(''),
+  )
   return truncate(text, 80)
 }
 
@@ -214,15 +216,6 @@ const GOAL_PHASE_COLORS: Record<string, string> = {
 const GOAL_OBJECTIVE_LIMIT = 80
 
 /**
- * The goal strip docked above the composer — the terminal GoalBar. Mirrors
- * the web portal's rendering rule exactly: loading (`undefined` — projection
- * unit not composed), absent/cleared (`null`), and complete goals render
- * nothing; a present goal shows a goal glyph, its phase label, and the
- * truncated objective, with the blocker explanation appended for a blocked
- * goal (the portal shows it as a hover tooltip, which a terminal cannot).
- * Mutations live on the `/goal` command, not on the strip.
- */
-/**
  * Terminal window/tab title: `<session title> — dsh-tui` once the optional
  * `dsh-session-title` service has accepted one for this session, or just
  * `dsh-tui` before that (loading) or without the service composed —
@@ -237,6 +230,15 @@ export function buildTerminalTitle(title: string | null | undefined): string {
   return clean === '' ? 'dsh-tui' : `${clean} — dsh-tui`
 }
 
+/**
+ * The goal strip docked above the composer — the terminal GoalBar. Mirrors
+ * the web portal's rendering rule exactly: loading (`undefined` — projection
+ * unit not composed), absent/cleared (`null`), and complete goals render
+ * nothing; a present goal shows a goal glyph, its phase label, and the
+ * truncated objective, with the blocker explanation appended for a blocked
+ * goal (the portal shows it as a hover tooltip, which a terminal cannot).
+ * Mutations live on the `/goal` command, not on the strip.
+ */
 export function buildGoalBarText(goal: GoalProjection | null | undefined): string {
   if (goal === undefined || goal === null || goal.goal.phase === 'complete') return ''
   const snapshot = goal.goal

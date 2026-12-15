@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { GoalProjection } from '@deepseek-ai/dsh-goal'
 import type { SubagentRow } from '../../src/tui/agents/types.js'
-import { agentsStripIsVisible, buildAgentsStripText, buildGoalBarText, buildTerminalTitle, buildUpdateHintText } from '../../src/tui/liveText.js'
+import type { UserMessage } from '@deepseek-ai/dsh-session'
+import { agentsStripIsVisible, buildAgentsStripText, buildGoalBarText, buildQueuedText, buildStatusBarText, buildTerminalTitle, buildUpdateHintText } from '../../src/tui/liveText.js'
 
 /** A minimal 'goal' projection fixture; only the fields the strip reads are meaningful. */
 function projection(over: Partial<GoalProjection['goal']> = {}): GoalProjection {
@@ -226,5 +227,46 @@ describe('buildUpdateHintText', () => {
     expect(text).toContain('0.6.0')
     expect(text).toContain('0.7.0')
     expect(text).toContain('dsh plugin --profile tui add @tomowang/dsh-tui')
+  })
+})
+
+describe('buildQueuedText and buildStatusBarText', () => {
+  it('strips terminal control sequences from queued inbox previews', () => {
+    const msg = {
+      role: 'user',
+      content: [{ type: 'text', text: '\x1b]52;c;AAAA\x07\x1b[31mhello\x1b[0m' }],
+      source: { kind: 'user' },
+    } as unknown as UserMessage
+    const out = buildQueuedText([msg])
+    expect(out).toContain('↳ queued: hello')
+    expect(out).not.toContain('\x1b]52;')
+    expect(out).not.toContain('\x1b[31m')
+  })
+
+  it('does not insert an extra space before the status when idle', () => {
+    const idle = buildStatusBarText({
+      sessionId: 'session-abc',
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+      status: 'idle',
+      queuedCount: 0,
+      presetLabel: undefined,
+      eventCount: 2,
+      spinnerChar: '⠋',
+    })
+    expect(idle).toContain('· idle ·')
+    expect(idle).not.toContain('·  idle')
+
+    const running = buildStatusBarText({
+      sessionId: 'session-abc',
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+      status: 'running',
+      queuedCount: 0,
+      presetLabel: undefined,
+      eventCount: 2,
+      spinnerChar: '⠋',
+    })
+    expect(running).toContain('· ⠋ running ·')
   })
 })
