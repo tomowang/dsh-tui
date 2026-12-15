@@ -8,7 +8,7 @@
  */
 
 import type { AutocompleteItem, AutocompleteProvider, AutocompleteSuggestions } from '@earendil-works/pi-tui'
-import { commandQuery, matchSlashCommands } from './commands.js'
+import { commandQuery } from './commands.js'
 import {
   FILE_MENTION_MAX_MATCHES,
   isPluginMentionQuery,
@@ -135,6 +135,3 @@ export class PromptAutocompleteProvider implements AutocompleteProvider {
     return mentionQuery(value, offset).isMentionMode
   }
 }
-
-/** Re-exported for `CustomEditor`, which also needs to check command-mode text on plain Tab (completion without submitting). */
-export { matchSlashCommands }

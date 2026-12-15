@@ -1,9 +1,9 @@
 /**
  * Plain, dependency-free projection of Cordis/session events into a single
- * immutable snapshot that React components read through
- * `useSyncExternalStore`. Owns the seq-dedupe boundary between replayed and
- * live session events so that invariant lives in one place, testable without
- * Ink or Cordis.
+ * immutable snapshot read by pi-tui components via `getSnapshot()` and
+ * `subscribe()`. Owns the seq-dedupe boundary between replayed and live
+ * session events so that invariant lives in one place, testable without
+ * pi-tui or Cordis.
  * @module @tomowang/dsh-tui/tui/store
  */
 
@@ -117,15 +117,6 @@ export interface ViewingChildState {
   /** The child's own session log so far. */
   readonly events: readonly SessionEvent[]
   readonly live: boolean
-  readonly busy: boolean
-  readonly error: string | undefined
-}
-
-/** Overlay-owned state for the `/resume` session picker. */
-export interface ResumeOverlayState {
-  /** Joined past-session listing for the current cwd, newest first; empty while the first load is still in flight (see `busy`). */
-  readonly rows: readonly SessionResumeRow[]
-  readonly selected: number
   readonly busy: boolean
   readonly error: string | undefined
 }
@@ -274,7 +265,7 @@ const CLOSED_OVERLAY: Overlay = { kind: 'none' }
 
 type Listener = () => void
 
-/** Mutable projection; `getSnapshot`/`subscribe` satisfy `useSyncExternalStore`. */
+/** Mutable projection emitting immutable snapshots to subscribed UI listeners. */
 export class TuiStore {
   private state: TuiState
   private readonly listeners = new Set<Listener>()

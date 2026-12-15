@@ -24,7 +24,7 @@ export interface TuiActions {
   shutdown(): void
   /** Publish the `/help` command list and key shortcuts as the live-region notice. */
   help(): void
-  /** Persist one newly submitted history line for cross-session up/down-arrow recall (best-effort; no-op without a settings service). */
+  /** Persist one newly submitted history line for cross-session up/down-arrow recall (best-effort append to `$DSH_HOME/dsh-tui/history.jsonl`). */
   recordHistory(line: string): void
   /** Flush the current session, then start a brand-new one in a fresh screen. */
   clear(): void
