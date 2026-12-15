@@ -40,13 +40,13 @@ function tuiCommand(): Command {
     .description('Interactive terminal session over the dsh agent.')
     .helpOption('-h, --help', 'show this help')
     .option('--resume [sessionId]', 'resume a persisted session by id; with no id, opens a picker of past sessions')
-    .option('--agent-preset <id>', 'select an agent preset for a fresh session (e.g. standard, code, minimal, cordis)')
+    .option('--agent-preset <id>', 'select an agent preset for a fresh session (e.g. standard, chat, ptc, minimal, cordis)')
     .addHelpText('after', `
 Examples:
   dsh --profile tui                          start a fresh interactive session
   dsh --profile tui --resume <sessionId>     reopen a persisted session
   dsh --profile tui --resume                 pick a past session from a list
-  dsh --profile tui --agent-preset code      start a fresh session on the "code" preset
+  dsh --profile tui --agent-preset ptc       start a fresh session on the "ptc" preset
 `)
 }
 
