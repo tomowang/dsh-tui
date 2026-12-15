@@ -927,6 +927,10 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
   // interactive channel a deployment would compose it for.
   ctx.on('user-questions/request', async (request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer> => {
     return new Promise<AskUserQuestionAnswer>((resolve, reject) => {
+      if (request.signal?.aborted) {
+        reject(new UserQuestionError('ask_user_question was interrupted before the user answered', 'ASK_ABORTED'))
+        return
+      }
       const answers: AskUserQuestionAnswerItem[] = []
       let index = 0
       let settled = false
@@ -941,14 +945,7 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
       }
       request.signal?.addEventListener('abort', fail, { once: true })
 
-      const askNext = (): void => {
-        const question = request.questions[index]
-        if (question === undefined) {
-          settled = true
-          request.signal?.removeEventListener('abort', fail)
-          resolve({ answers })
-          return
-        }
+      const buildQuestionItem = (question: AskUserQuestionRequest['questions'][number]): PendingInteraction => {
         const item: PendingInteraction = {
           kind: 'question',
           header: question.header,
@@ -962,21 +959,44 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
           progress: request.questions.length > 1 ? `Question ${index + 1} of ${request.questions.length}` : undefined,
           settle(answer) {
             if (settled) return
-            activeItem = undefined
-            retireInteraction(item)
             answers.push({
               id: question.id,
               selected: [...answer.selected],
               ...(answer.custom === undefined ? {} : { custom: answer.custom }),
             })
             index += 1
-            askNext()
+            const nextQuestion = request.questions[index]
+            if (nextQuestion === undefined) {
+              settled = true
+              activeItem = undefined
+              request.signal?.removeEventListener('abort', fail)
+              retireInteraction(item)
+              resolve({ answers })
+              return
+            }
+            // Enqueue the follow-up question at the head before retiring the
+            // current one so the overlay transitions straight from
+            // 'userQuestion' to 'userQuestion' without closing in between or
+            // re-firing the OSC 9 desktop notification.
+            const nextItem = buildQuestionItem(nextQuestion)
+            activeItem = nextItem
+            interactionQueue.unshift(nextItem)
+            retireInteraction(item)
           },
         }
-        activeItem = item
-        enqueueInteraction(item)
+        return item
       }
-      askNext()
+
+      const first = request.questions[index]
+      if (first === undefined) {
+        settled = true
+        request.signal?.removeEventListener('abort', fail)
+        resolve({ answers })
+        return
+      }
+      const item = buildQuestionItem(first)
+      activeItem = item
+      enqueueInteraction(item)
     })
   })
 

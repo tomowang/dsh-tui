@@ -46,6 +46,7 @@ import {
   setKeybindings,
   visibleWidth,
   type TUI,
+  type Terminal,
   type Component,
   type OverlayHandle,
 } from '@earendil-works/pi-tui'
@@ -96,6 +97,8 @@ export interface MountOptions {
   readonly getToolCall: RenderOptions['getToolCall']
   /** Snapshot installed plugins for `@`-mention autocomplete. */
   readonly getPluginCandidates?: GetPluginCandidates
+  /** Injectable terminal for tests; defaults to `new ProcessTerminal()`. */
+  readonly terminal?: Terminal
 }
 
 export interface TuiHandle {
@@ -285,6 +288,7 @@ class TuiApp implements TuiHandle {
   private appendedEventsCount = 0
   private appendedShellCount = 0
   private currentOverlayKind: TuiState['overlay']['kind'] = 'none'
+  private currentOverlayPrompt: object | undefined
   private overlayHandle: OverlayHandle | undefined
   private readonly approvalSlot = new ApprovalSlot()
   private wasRunning = false
@@ -294,7 +298,7 @@ class TuiApp implements TuiHandle {
 
   constructor(private readonly options: MountOptions) {
     const { store, actions } = options
-    const terminal = new ProcessTerminal()
+    const terminal = options.terminal ?? new ProcessTerminal()
     this.tui = new TuiAltScreen(terminal, true, undefined, { mouse: true })
     this.spinner = new Spinner(this.tui)
 
@@ -501,9 +505,15 @@ class TuiApp implements TuiHandle {
   }
 
   private updateOverlay(overlay: TuiState['overlay']): void {
-    if (overlay.kind === this.currentOverlayKind) return
+    const prompt = overlay.kind === 'approval'
+      ? overlay.approval
+      : overlay.kind === 'userQuestion'
+        ? overlay.userQuestion
+        : undefined
+    if (overlay.kind === this.currentOverlayKind && prompt === this.currentOverlayPrompt) return
     const previousKind = this.currentOverlayKind
     this.currentOverlayKind = overlay.kind
+    this.currentOverlayPrompt = prompt
     if ((overlay.kind === 'approval' || overlay.kind === 'userQuestion') && previousKind !== 'approval' && previousKind !== 'userQuestion') {
       // OSC 9 desktop notification — same mechanism Claude Code's own CLI
       // uses; Ghostty/Kitty/iTerm2 forward it straight to the OS

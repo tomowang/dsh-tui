@@ -114,7 +114,7 @@ async function start(resume?: string) {
   await vi.waitFor(() => expect(mountTui).toHaveBeenCalledOnce())
   expect(exit).not.toHaveBeenCalled()
   const options: MountOptions = vi.mocked(mountTui).mock.calls[0][0]
-  return { options, agent, modelSelect, create, createFromData, forkData, getProjections, getProjectionsFromCache, listPersistence, openPersistence, stream, resolveModelInfo, resolveCallConfig, saveSelection, rename, toolGet }
+  return { ctx, options, agent, modelSelect, create, createFromData, forkData, getProjections, getProjectionsFromCache, listPersistence, openPersistence, stream, resolveModelInfo, resolveCallConfig, saveSelection, rename, toolGet }
 }
 
 describe('DSH release integration', () => {
@@ -239,5 +239,39 @@ describe('DSH release integration', () => {
     const expected = `\x1b]52;c;${Buffer.from('existing', 'utf8').toString('base64')}\x07`
     expect(writeSpy).toHaveBeenCalledWith(expected)
     expect(options.store.getSnapshot().notice).toBe('copied session id: existing')
+  })
+
+  it('transitions multi-question batches directly between questions without dropping to none', async () => {
+    const { ctx, options } = await start('existing')
+    const kinds: string[] = []
+    options.store.subscribe(() => {
+      kinds.push(options.store.getSnapshot().overlay.kind)
+    })
+
+    const requestPromise = ctx.serial('user-questions/request' as never, {
+      questions: [
+        { id: 'q1', question: 'First?', options: [{ label: 'A' }] },
+        { id: 'q2', question: 'Second?', options: [{ label: 'B' }] },
+      ],
+    } as never) as Promise<{ answers: Array<{ id: string; selected: string[] }> }>
+
+    const first = options.store.getSnapshot().overlay
+    expect(first.kind).toBe('userQuestion')
+    if (first.kind === 'userQuestion') expect(first.userQuestion.question).toBe('First?')
+
+    options.actions.answerQuestion({ selected: ['A'], custom: undefined })
+    const second = options.store.getSnapshot().overlay
+    expect(second.kind).toBe('userQuestion')
+    if (second.kind === 'userQuestion') expect(second.userQuestion.question).toBe('Second?')
+
+    options.actions.answerQuestion({ selected: ['B'], custom: undefined })
+    expect(options.store.getSnapshot().overlay.kind).toBe('none')
+    expect(kinds).toEqual(['userQuestion', 'userQuestion', 'none'])
+    await expect(requestPromise).resolves.toEqual({
+      answers: [
+        { id: 'q1', selected: ['A'] },
+        { id: 'q2', selected: ['B'] },
+      ],
+    })
   })
 })
