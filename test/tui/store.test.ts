@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { AssistantStreamFrame } from '@deepseek-ai/dsh-agent'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { TuiStore } from '../../src/tui/store.js'
+import { MAX_SHELL_OUTPUT_CHARS, TuiStore } from '../../src/tui/store.js'
 
 function event(seq: number): SessionEvent {
   return { type: 'user/message', seq, time: 0, data: { source: { kind: 'user' }, content: [] } } as unknown as SessionEvent
@@ -344,6 +344,25 @@ describe('TuiStore shell runs', () => {
     const store = new TuiStore({ events: [] })
     store.finishShellRun(999, 0)
     expect(store.getSnapshot().shellHistory).toEqual([])
+  })
+
+  it('caps shell output at MAX_SHELL_OUTPUT_CHARS and ignores further chunks', () => {
+    const store = new TuiStore({ events: [] })
+    const id = store.startShellRun('yes')
+    const listener = vi.fn()
+    store.subscribe(listener)
+
+    const big = 'a'.repeat(MAX_SHELL_OUTPUT_CHARS + 100)
+    store.appendShellOutput(id, big)
+    const afterCap = store.getSnapshot().shellRun
+    expect(afterCap?.truncated).toBe(true)
+    expect(afterCap?.output.endsWith('\n[output truncated]\n')).toBe(true)
+    expect(afterCap?.output.length).toBeLessThanOrEqual(MAX_SHELL_OUTPUT_CHARS + 32)
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    // Subsequent chunks after truncation are no-ops and do not notify subscribers.
+    store.appendShellOutput(id, 'more output')
+    expect(listener).toHaveBeenCalledTimes(1)
   })
 })
 

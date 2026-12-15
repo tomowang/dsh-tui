@@ -274,4 +274,22 @@ describe('DSH release integration', () => {
       ],
     })
   })
+
+  it('rejects concurrent ! shell runs and cancels an in-flight shell command cleanly', async () => {
+    const { options } = await start('existing')
+    options.actions.runShell('sleep 30')
+    expect(options.store.getSnapshot().shellRun?.command).toBe('sleep 30')
+
+    // A second concurrent shell command is refused with a notice rather than orphaning the first.
+    options.actions.runShell('echo second')
+    expect(options.store.getSnapshot().shellRun?.command).toBe('sleep 30')
+    expect(options.store.getSnapshot().notice).toContain('already running')
+
+    options.actions.cancelShell()
+    expect(options.store.getSnapshot().shellRun).toBeUndefined()
+    const record = options.store.getSnapshot().shellHistory.at(-1)
+    expect(record?.command).toBe('sleep 30')
+    expect(record?.exitCode).toBeNull()
+    expect(record?.output).toContain('[interrupted]')
+  })
 })

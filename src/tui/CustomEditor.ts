@@ -41,6 +41,8 @@ export interface CustomEditorDeps {
   readonly getTitle: () => string | null | undefined
   /** Whether a subagent child's own transcript currently fills the primary scroll region (the docked agents-strip switcher) — gates the empty-prompt Left/Right/Escape strip-navigation bindings below. */
   readonly isViewingChild: () => boolean
+  /** Whether a local `!` shell-escape command is currently in flight — lets `Ctrl+C` cancel it before falling through to turn cancellation or exit-arming. */
+  readonly hasRunningShell?: () => boolean
 }
 
 export class CustomEditor extends Editor {
@@ -165,6 +167,10 @@ export class CustomEditor extends Editor {
       return
     }
     if (matchesKey(data, Key.ctrl('c'))) {
+      if (this.deps.hasRunningShell?.() === true) {
+        this.actions.cancelShell()
+        return
+      }
       if (this.deps.getStatus() === 'running') {
         this.actions.cancel()
         return

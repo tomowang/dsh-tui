@@ -315,6 +315,7 @@ class TuiApp implements TuiHandle {
       getPluginCandidates: options.getPluginCandidates,
       getTitle: () => store.getSnapshot().title,
       isViewingChild: () => store.getSnapshot().viewingChild !== undefined,
+      hasRunningShell: () => store.getSnapshot().shellRun !== undefined,
     })
 
     const noticeText = new DynamicText(() => {

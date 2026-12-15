@@ -197,11 +197,15 @@ export interface PendingToolCall {
   readonly arguments: string
 }
 
+/** Max characters buffered per local `!` shell-escape run before truncating further output. */
+export const MAX_SHELL_OUTPUT_CHARS = 64 * 1024
+
 /** The in-flight local shell-escape run (`!` prompt-mode), mirroring `StreamingState`'s live-region role. */
 export interface ShellRunState {
   readonly id: number
   readonly command: string
   readonly output: string
+  readonly truncated?: boolean
 }
 
 /** One settled local shell-escape run, ordered into the permanent transcript after every event observed by the time it finished. */
@@ -448,10 +452,18 @@ export class TuiStore {
     return id
   }
 
-  /** Append one chunk of stdout/stderr to the in-flight run; a no-op once it's settled or superseded by a later run. */
+  /** Append one chunk of stdout/stderr to the in-flight run; a no-op once it's settled, superseded, or truncated at `MAX_SHELL_OUTPUT_CHARS`. */
   appendShellOutput(id: number, chunk: string): void {
-    if (this.state.shellRun?.id !== id) return
-    this.set({ shellRun: { ...this.state.shellRun, output: this.state.shellRun.output + chunk } })
+    const current = this.state.shellRun
+    if (current?.id !== id || chunk === '' || current.truncated === true) return
+    const remaining = MAX_SHELL_OUTPUT_CHARS - current.output.length
+    if (chunk.length <= remaining) {
+      this.set({ shellRun: { ...current, output: current.output + chunk } })
+      return
+    }
+    const prefix = current.output + chunk.slice(0, remaining)
+    const suffix = prefix === '' || prefix.endsWith('\n') ? '[output truncated]\n' : '\n[output truncated]\n'
+    this.set({ shellRun: { ...current, output: prefix + suffix, truncated: true } })
   }
 
   /** Settle the in-flight run into the permanent transcript; a no-op once it's already settled or superseded. */

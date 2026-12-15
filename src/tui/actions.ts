@@ -16,6 +16,8 @@ export interface TuiActions {
   send(text: string): void
   /** Run one local shell command (not sent to the agent) and print its output to the transcript. */
   runShell(command: string): void
+  /** Cancel the in-flight local shell command, if any. */
+  cancelShell(): void
   /** Cancel the active turn. */
   cancel(): void
   /** Flush and exit. */

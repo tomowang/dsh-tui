@@ -12,7 +12,7 @@
  * @module @tomowang/dsh-tui
  */
 
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { FiberState, type Context } from '@deepseek-ai/cordis'
@@ -810,6 +810,8 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
     closing: boolean
     /** Disposer for an open agent-detail view's live `session/event` subscription, set by `loadAgentDetail`/cleared by `stopAgentDetailStream`; `undefined` when no detail view is watching a running child. */
     agentDetailUnsubscribe: (() => unknown) | undefined
+    /** Terminate any in-flight local `!` shell-escape child process owned by this session. */
+    readonly killShell: () => void
   }
 
   // --- In-terminal approval/question answerers ------------------------------
@@ -1242,6 +1244,24 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
 
     // Local re-entrancy guard for `/compact`; a fresh session from `/clear` gets a fresh one.
     let compacting = false
+    // In-flight local `!` shell-escape child process, tracked so Ctrl+C,
+    // `/clear`, `/resume`, `/fork`, and `/exit` never leave orphan processes.
+    let activeShell: { readonly id: number; readonly child: ChildProcess } | undefined
+
+    const killActiveShell = (markInterrupted: boolean): void => {
+      if (activeShell === undefined) return
+      const { id, child } = activeShell
+      activeShell = undefined
+      try {
+        child.kill('SIGTERM')
+      } catch {
+        // Process may already have exited.
+      }
+      if (markInterrupted) {
+        store.appendShellOutput(id, '[interrupted]\n')
+        store.finishShellRun(id, null)
+      }
+    }
 
     /** Validate, apply live to the current session, and persist as default. */
     async function commitModelSelection(provider: string, model: string, reasoningEffort: string | undefined): Promise<void> {
@@ -1296,23 +1316,36 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
         // to the session log — only to this store's own display-only
         // transcript. stdin is not wired up (interactive/full-screen
         // commands aren't supported), matching a one-shot command runner.
+        if (activeShell !== undefined) {
+          store.setNotice('a shell command is already running — press Ctrl+C to cancel it')
+          return
+        }
         const id = store.startShellRun(command)
         const shell = process.env.SHELL ?? '/bin/sh'
         try {
           const child = spawn(shell, ['-c', command], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] })
+          activeShell = { id, child }
+          const clearIfActive = (): void => {
+            if (activeShell?.id === id) activeShell = undefined
+          }
           child.stdout.on('data', (chunk: Buffer) => store.appendShellOutput(id, chunk.toString()))
           child.stderr.on('data', (chunk: Buffer) => store.appendShellOutput(id, chunk.toString()))
           child.on('error', (error) => {
+            clearIfActive()
             store.appendShellOutput(id, `${error.message}\n`)
             store.finishShellRun(id, null)
           })
           child.on('close', (code) => {
+            clearIfActive()
             store.finishShellRun(id, code)
           })
         } catch (error) {
           store.appendShellOutput(id, `${error instanceof Error ? error.message : String(error)}\n`)
           store.finishShellRun(id, null)
         }
+      },
+      cancelShell() {
+        killActiveShell(true)
       },
       shutdown() {
         void shutdown()
@@ -1856,7 +1889,16 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
     })
     mounted.instance = instance
 
-    return { agent, store, instance, disposeAgent: dispose, unsubscribers, closing: false, agentDetailUnsubscribe: undefined }
+    return {
+      agent,
+      store,
+      instance,
+      disposeAgent: dispose,
+      unsubscribers,
+      closing: false,
+      agentDetailUnsubscribe: undefined,
+      killShell: () => killActiveShell(false),
+    }
   }
 
   let current = await attachSession(
@@ -1890,6 +1932,7 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
   async function shutdown(): Promise<void> {
     if (current.closing) return
     current.closing = true
+    current.killShell()
     current.agent.cancel({ kind: 'user' })
     await current.agent.whenIdle()
     await sessions.flush(current.agent.session)
@@ -1905,6 +1948,7 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
    */
   async function detachSession(old: CurrentSession): Promise<void> {
     old.closing = true
+    old.killShell()
     old.agent.cancel({ kind: 'user' })
     await old.agent.whenIdle()
     await sessions.flush(old.agent.session)
@@ -1997,8 +2041,11 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
     }
   }
 
-  // The TUI instance is the effect: plugin disposal must always release stdin.
-  ctx.effect(() => () => current.instance.unmount())
+  // The TUI instance is the effect: plugin disposal must always release stdin and stop any local shell child.
+  ctx.effect(() => () => {
+    current.killShell()
+    current.instance.unmount()
+  })
 }
 
 /**

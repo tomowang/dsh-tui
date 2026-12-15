@@ -102,7 +102,7 @@ Any row `--dump-config` prints — the model adapter, tool set, sandbox policy, 
 | Key | Effect |
 |---|---|
 | mouse wheel/trackpad, `PageUp`/`PageDown` | scroll the transcript; auto-follows new output again once you're back at the bottom |
-| `Ctrl+C` | cancel a running turn; on an idle empty line, press twice within 2s to exit |
+| `Ctrl+C` | cancel a running turn or `!` shell command; on an idle empty line, press twice within 2s to exit |
 | `Ctrl+D` | forward-delete; on an idle empty line, press twice within 2s to exit |
 | `Shift+Tab` | cycle the permission preset (`read-only` / `workspace-write` / `danger-full-access` / `custom`) |
 | `Ctrl+O` | open the Tool Cards overlay; `↑`/`↓` select a card, `Enter`/`Space` expand or collapse, `PgUp`/`PgDn`/`Home`/`End` scroll an expanded card, `Esc`/`q`/`Ctrl+O` close |
