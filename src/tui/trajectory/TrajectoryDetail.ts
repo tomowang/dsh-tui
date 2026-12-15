@@ -23,26 +23,43 @@ const DETAIL_INDENT = '  '
 /** Right padding, matching `DETAIL_INDENT`'s width — reserved purely by wrapping short of the pane's edge, since there's no trailing character to place there. */
 const DETAIL_RIGHT_PADDING = DETAIL_INDENT.length
 
+/** Wrapped body lines for one detail tab at the given pane width (excluding left/right indent). */
+export function wrapDetailBody(
+  record: TrajectoryRecord | undefined,
+  tab: TrajectoryDetailTab,
+  getTool: RenderOptions['getTool'],
+  width: number,
+): string[] {
+  if (record === undefined) return []
+  const wrapWidth = Math.max(1, width - DETAIL_INDENT.length - DETAIL_RIGHT_PADDING)
+  return wrapTextWithAnsi(buildDetail(record, tab, getTool), wrapWidth)
+}
+
 export function buildDetailLines(
   record: TrajectoryRecord | undefined,
   tab: TrajectoryDetailTab,
   maxLines: number,
   getTool: RenderOptions['getTool'],
   width: number,
+  scrollOffset = 0,
 ): string[] {
-  const wrapWidth = Math.max(1, width - DETAIL_INDENT.length - DETAIL_RIGHT_PADDING)
-  const lines = record === undefined ? [] : wrapTextWithAnsi(buildDetail(record, tab, getTool), wrapWidth)
-  const shown = lines.slice(0, maxLines)
-  const hidden = lines.length - shown.length
+  const lines = wrapDetailBody(record, tab, getTool, width)
+  const maxOffset = Math.max(0, lines.length - maxLines)
+  const offset = Math.max(0, Math.min(scrollOffset, maxOffset))
+  const shown = lines.slice(offset, offset + maxLines)
+  const remaining = lines.length - (offset + shown.length)
 
   const tabs = record === undefined ? [] : detailTabsFor(record)
-  const tabBar = tabs.map(candidate => (candidate === tab ? `[${candidate}]` : ` ${candidate} `)).join(' ')
+  const rangeHint = lines.length > maxLines
+    ? muted(` · lines ${offset + 1}-${offset + shown.length} of ${lines.length}`)
+    : ''
+  const tabBar = tabs.map(candidate => (candidate === tab ? `[${candidate}]` : ` ${candidate} `)).join(' ') + rangeHint
   const out: string[] = [tabBar]
   if (record === undefined) {
     out.push(`${DETAIL_INDENT}${muted('(no record selected)')}`)
   } else {
     out.push(...shown.map(line => `${DETAIL_INDENT}${line}`))
   }
-  if (hidden > 0) out.push(`${DETAIL_INDENT}${muted(`… ${hidden} more line${hidden === 1 ? '' : 's'}`)}`)
+  if (remaining > 0) out.push(`${DETAIL_INDENT}${muted(`… ${remaining} more line${remaining === 1 ? '' : 's'}`)}`)
   return out
 }

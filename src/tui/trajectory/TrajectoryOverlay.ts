@@ -18,7 +18,7 @@ import type { TuiActions } from '../actions.js'
 import type { TuiStore } from '../store.js'
 import { buildTrajectoryRows } from './layout.js'
 import { buildLedgerLines } from './TrajectoryLedger.js'
-import { buildDetailLines } from './TrajectoryDetail.js'
+import { buildDetailLines, wrapDetailBody } from './TrajectoryDetail.js'
 import { detailTabsFor, type TrajectoryDetailTab, type TrajectoryRecord, type TrajectoryRow } from './types.js'
 import { emptyMiniTextField, miniTextFieldInput, renderMiniTextField, type MiniTextFieldState } from '../miniTextField.js'
 import { theme, fg } from '../theme.js'
@@ -36,6 +36,9 @@ export class TrajectoryOverlay implements Component {
   private detailTab: TrajectoryDetailTab = 'summary'
   private selectedId: string | undefined
   private scrollOffset = 0
+  private detailScrollOffset = 0
+  private lastDetailKey: string | undefined
+  private lastWidth: number | undefined
   private lastSelectedTurn: number | undefined
 
   constructor(
@@ -69,6 +72,7 @@ export class TrajectoryOverlay implements Component {
   }
 
   render(width: number): string[] {
+    this.lastWidth = width
     const { filteredRows, records } = this.computeRows()
     const selectedIndex = this.selectedId === undefined ? -1 : records.findIndex(row => row.record.id === this.selectedId)
     const effectiveIndex = selectedIndex === -1 ? records.length - 1 : selectedIndex
@@ -79,6 +83,11 @@ export class TrajectoryOverlay implements Component {
     // Summary, which every kind has.
     if (selectedRecord !== undefined && !detailTabsFor(selectedRecord).includes(this.detailTab)) {
       this.detailTab = 'summary'
+    }
+    const detailKey = selectedRecord === undefined ? undefined : `${selectedRecord.id}:${this.detailTab}`
+    if (detailKey !== this.lastDetailKey) {
+      this.detailScrollOffset = 0
+      this.lastDetailKey = detailKey
     }
 
     const selectedRowIndex = selectedRecord === undefined ? -1 : filteredRows.findIndex(row => row.kind === 'record' && row.record.id === selectedRecord.id)
@@ -99,13 +108,13 @@ export class TrajectoryOverlay implements Component {
       ),
       ...buildLedgerLines(windowedRows, selectedRecord?.id),
       '',
-      ...buildDetailLines(selectedRecord, this.detailTab, detailContentHeight, this.getTool, width),
+      ...buildDetailLines(selectedRecord, this.detailTab, detailContentHeight, this.getTool, width, this.detailScrollOffset),
       '',
     ]
     if (this.filterFocused) {
       lines.push(`/ ${renderMiniTextField(this.filter, true)}`)
     } else {
-      lines.push(muted('↑↓ select · tab detail · c collapse · / filter · esc close'))
+      lines.push(muted('↑↓ select · tab detail · PgUp/PgDn/Home/End scroll · c collapse · / filter · esc close'))
     }
     return lines
   }
@@ -133,6 +142,16 @@ export class TrajectoryOverlay implements Component {
     const index = tabs.indexOf(this.detailTab)
     const next = ((index === -1 ? 0 : index) + delta + tabs.length) % tabs.length
     this.detailTab = tabs[next]
+  }
+
+  private scrollDetail(delta: number): void {
+    const record = this.selectedRecord()
+    if (record === undefined) return
+    const { detailContentHeight } = this.heights()
+    const width = this.lastWidth ?? this.tui.terminal.columns
+    const total = wrapDetailBody(record, this.detailTab, this.getTool, width).length
+    const maxOffset = Math.max(0, total - detailContentHeight)
+    this.detailScrollOffset = Math.max(0, Math.min(maxOffset, this.detailScrollOffset + delta))
   }
 
   private toggleCollapse(): void {
@@ -174,6 +193,22 @@ export class TrajectoryOverlay implements Component {
     }
     if (matchesKey(data, Key.tab)) {
       this.cycleTab(1)
+      return
+    }
+    if (matchesKey(data, Key.pageUp)) {
+      this.scrollDetail(-this.heights().detailContentHeight)
+      return
+    }
+    if (matchesKey(data, Key.pageDown)) {
+      this.scrollDetail(this.heights().detailContentHeight)
+      return
+    }
+    if (matchesKey(data, Key.home)) {
+      this.detailScrollOffset = 0
+      return
+    }
+    if (matchesKey(data, Key.end)) {
+      this.scrollDetail(Number.MAX_SAFE_INTEGER)
       return
     }
     if (data === 'c') {
