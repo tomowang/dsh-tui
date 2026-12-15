@@ -385,4 +385,35 @@ describe('ModelProfileOverlay models editor', () => {
       models: [{ id: 'second' }, { id: 'third' }, { id: 'first' }],
     }))
   })
+
+  it('windows long model picker catalogs and caps discovered lists to terminal height', () => {
+    const actions = stubActions()
+    const manyModels = Array.from({ length: 30 }, (_, i) => ({ id: `model-${i + 1}` }))
+    const store = new TuiStore({ events: [] })
+    store.openModelProfile()
+    store.updateModelProfile({
+      providers: [provider({ models: manyModels })],
+      view: 'picker',
+      picker: { route: 'deepseek', selected: 25 },
+    })
+    const smallTui = { terminal: { rows: 10, columns: 80 } } as unknown as ConstructorParameters<typeof ModelProfileOverlay>[2]
+    const overlay = new ModelProfileOverlay(store, actions, smallTui)
+
+    const pickerLines = overlay.render(80)
+    expect(pickerLines.length).toBeLessThanOrEqual(10)
+    expect(pickerLines.some(line => line.includes('model-26'))).toBe(true)
+    expect(pickerLines.some(line => line.includes('model-1 '))).toBe(false)
+
+    // Also verify discovered models in the models editor stay bounded within terminal rows.
+    store.updateModelProfile({
+      view: 'form',
+      draft: { ...draft(), models: manyModels },
+      discovered: manyModels,
+      formKey: 99,
+    })
+    openModelsEditor(overlay)
+    const editorLines = overlay.render(80)
+    expect(editorLines.length).toBeLessThanOrEqual(11)
+    expect(editorLines.some(line => line.includes('more discovered'))).toBe(true)
+  })
 })

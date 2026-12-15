@@ -479,7 +479,7 @@ class TuiApp implements TuiHandle {
       case 'none':
         return undefined
       case 'modelProfile':
-        return new ModelProfileOverlay(store, actions)
+        return new ModelProfileOverlay(store, actions, this.tui)
       case 'trajectory':
         return new TrajectoryOverlay(this.tui, store, actions, getTool)
       case 'toolCards':
@@ -495,7 +495,7 @@ class TuiApp implements TuiHandle {
       case 'agentPresets':
         return new AgentPresetsOverlay(store, actions)
       case 'resume':
-        return new ResumeOverlay(store, actions)
+        return new ResumeOverlay(store, actions, this.tui)
       case 'approval':
         // Rendered inline via `approvalSlot` in `updateOverlay` instead —
         // never reaches a full-screen `showOverlay` panel.

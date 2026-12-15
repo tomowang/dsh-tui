@@ -12,8 +12,8 @@
  * @module @tomowang/dsh-tui/tui/modelProfile/ModelProfileOverlay
  */
 
-import type { Component } from '@earendil-works/pi-tui'
-import { Key, matchesKey } from '@earendil-works/pi-tui'
+import type { Component, TUI } from '@earendil-works/pi-tui'
+import { Key, matchesKey, truncateToWidth } from '@earendil-works/pi-tui'
 import type { TuiActions } from '../actions.js'
 import type { EffortPickerState, ModelPickerState, ModelProfileOverlayState, TuiStore } from '../store.js'
 import { emptyMiniTextField, miniTextFieldInput, renderMiniTextField, type MiniTextFieldState } from '../miniTextField.js'
@@ -28,9 +28,23 @@ const invert = (s: string): string => `\x1b[7m${s}\x1b[0m`
 
 type TextField = 'route' | 'displayName' | 'api' | 'baseURL' | 'apiKey'
 
+const DEFAULT_TERMINAL_ROWS = 24
+
+function scrollWindow(total: number, selected: number, currentOffset: number, maxRows: number): { start: number; end: number } {
+  if (total <= maxRows) return { start: 0, end: total }
+  let start = Math.max(0, Math.min(currentOffset, total - maxRows))
+  if (selected < start) start = selected
+  else if (selected >= start + maxRows) start = selected - maxRows + 1
+  return { start, end: start + maxRows }
+}
+
 export class ModelProfileOverlay implements Component {
   // --- list view: selection lives in the store; only the delete-confirm arm is local ---
   private confirmDelete: number | undefined
+  private listScrollOffset = 0
+  private pickerScrollOffset = 0
+  private effortScrollOffset = 0
+  private modelEditorScrollOffset = 0
 
   // --- form view: local until Save, reset whenever `formKey` changes ---
   private formKeySeen = -1
@@ -52,9 +66,15 @@ export class ModelProfileOverlay implements Component {
   constructor(
     private readonly store: TuiStore,
     private readonly actions: TuiActions,
+    private readonly tui?: TUI,
   ) {}
 
   invalidate(): void {}
+
+  private viewportRows(chrome: number): number {
+    const available = Math.max(6, (this.tui?.terminal.rows ?? DEFAULT_TERMINAL_ROWS) - 1)
+    return Math.max(1, available - chrome)
+  }
 
   private textFields(draft: ProviderDraft): TextField[] {
     return draft.isNew ? ['route', 'displayName', 'api', 'baseURL', 'apiKey'] : ['displayName', 'api', 'baseURL', 'apiKey']
@@ -95,34 +115,42 @@ export class ModelProfileOverlay implements Component {
     }
   }
 
-  render(_width: number): string[] {
+  render(width: number): string[] {
     const overlay = this.store.getSnapshot().overlay
     if (overlay.kind !== 'modelProfile') return []
     const mp = overlay.modelProfile
-    if (mp.view === 'effort' && mp.effortPicker !== undefined) return this.renderEffortPicker(mp.effortPicker, mp)
-    if (mp.view === 'picker' && mp.picker !== undefined) return this.renderPicker(mp.picker, mp)
+    if (mp.view === 'effort' && mp.effortPicker !== undefined) return this.renderEffortPicker(mp.effortPicker, mp, width)
+    if (mp.view === 'picker' && mp.picker !== undefined) return this.renderPicker(mp.picker, mp, width)
     const draft = this.syncFormState(mp)
-    if (draft !== undefined) return this.showModels ? this.renderModelListEditor(mp) : this.renderForm(draft, mp)
-    return this.renderList(mp)
+    if (draft !== undefined) return this.showModels ? this.renderModelListEditor(mp, width) : this.renderForm(draft, mp, width)
+    return this.renderList(mp, width)
   }
 
-  private renderList(mp: ModelProfileOverlayState): string[] {
+  private renderList(mp: ModelProfileOverlayState, width: number): string[] {
     const { providers, selected, busy, error } = mp
-    const lines: string[] = [bold(secondary('Model providers'))]
-    if (error !== undefined) lines.push(errorColor(error))
+    const maxRows = this.viewportRows(2 + (error === undefined ? 0 : 1))
+    const total = providers?.length ?? 0
+    const { start, end } = scrollWindow(total, selected, this.listScrollOffset, maxRows)
+    this.listScrollOffset = start
+    const rangeHint = total > maxRows ? ` (${start + 1}-${end} of ${total})` : ''
+    const lines: string[] = [truncateToWidth(bold(secondary(`Model providers${rangeHint}`)), width)]
+    if (error !== undefined) lines.push(truncateToWidth(errorColor(error), width))
     if (busy && providers === undefined) lines.push(muted('Loading…'))
-    providers?.forEach((row, index) => {
-      const marker = row.configured ? '● ' : '○ '
-      const effortSuffix = mp.activeModel?.reasoningEffort === undefined ? '' : ` · ${mp.activeModel.reasoningEffort}`
-      const active = mp.activeModel?.provider === row.route ? ` (active: ${mp.activeModel.model}${effortSuffix})` : ''
-      const noKey = row.apiKeyConfigured ? '' : ' [no api key]'
-      const notRegistered = row.live ? '' : ' [not registered]'
-      const confirm = this.confirmDelete === index ? ' — press d again to delete' : ''
-      const text = `${index === selected ? '› ' : '  '}${marker}${row.displayName}${active}${noKey}${notRegistered}${confirm}`
-      lines.push(index === selected ? invert(text) : text)
-    })
+    if (providers !== undefined) {
+      for (let index = start; index < end; index++) {
+        const row = providers[index]
+        const marker = row.configured ? '● ' : '○ '
+        const effortSuffix = mp.activeModel?.reasoningEffort === undefined ? '' : ` · ${mp.activeModel.reasoningEffort}`
+        const active = mp.activeModel?.provider === row.route ? ` (active: ${mp.activeModel.model}${effortSuffix})` : ''
+        const noKey = row.apiKeyConfigured ? '' : ' [no api key]'
+        const notRegistered = row.live ? '' : ' [not registered]'
+        const confirm = this.confirmDelete === index ? ' — press d again to delete' : ''
+        const text = truncateToWidth(`${index === selected ? '› ' : '  '}${marker}${row.displayName}${active}${noKey}${notRegistered}${confirm}`, width)
+        lines.push(index === selected ? invert(text) : text)
+      }
+    }
     if (providers?.length === 0) lines.push(muted('No providers configured yet — press a to add one.'))
-    lines.push(muted('↑↓ select · s set active model · enter edit · a add · d delete · esc close'))
+    lines.push(truncateToWidth(muted('↑↓ select · s set active model · enter edit · a add · d delete · esc close'), width))
     return lines
   }
 
@@ -144,6 +172,16 @@ export class ModelProfileOverlay implements Component {
     if (matchesKey(data, Key.down)) {
       this.confirmDelete = undefined
       this.actions.selectProvider(Math.min(providers.length - 1, selected + 1))
+      return
+    }
+    if (matchesKey(data, Key.pageUp)) {
+      this.confirmDelete = undefined
+      this.actions.selectProvider(Math.max(0, selected - this.viewportRows(2 + (mp.error === undefined ? 0 : 1))))
+      return
+    }
+    if (matchesKey(data, Key.pageDown)) {
+      this.confirmDelete = undefined
+      this.actions.selectProvider(Math.min(providers.length - 1, selected + this.viewportRows(2 + (mp.error === undefined ? 0 : 1))))
       return
     }
     if (matchesKey(data, Key.enter)) {
@@ -174,13 +212,18 @@ export class ModelProfileOverlay implements Component {
    * The `s` pane: one provider's model catalog, with the persisted default
    * marked, so choosing among several models isn't limited to `models[0]`.
    */
-  private renderPicker(picker: ModelPickerState, mp: ModelProfileOverlayState): string[] {
+  private renderPicker(picker: ModelPickerState, mp: ModelProfileOverlayState, width: number): string[] {
     const row = mp.providers?.find(candidate => candidate.route === picker.route)
     const models = row?.models ?? []
     const selected = Math.min(picker.selected, Math.max(0, models.length - 1))
-    const lines: string[] = [bold(secondary(`Model for ${row?.displayName ?? picker.route}`))]
-    if (mp.error !== undefined) lines.push(errorColor(mp.error))
-    models.forEach((model, index) => {
+    const maxRows = this.viewportRows(2 + (mp.error === undefined ? 0 : 1))
+    const { start, end } = scrollWindow(models.length, selected, this.pickerScrollOffset, maxRows)
+    this.pickerScrollOffset = start
+    const rangeHint = models.length > maxRows ? ` (${start + 1}-${end} of ${models.length})` : ''
+    const lines: string[] = [truncateToWidth(bold(secondary(`Model for ${row?.displayName ?? picker.route}${rangeHint}`)), width)]
+    if (mp.error !== undefined) lines.push(truncateToWidth(errorColor(mp.error), width))
+    for (let index = start; index < end; index++) {
+      const model = models[index]
       const isActive = mp.activeModel?.provider === picker.route && mp.activeModel.model === model.id
       const marker = isActive ? '● ' : '○ '
       const name = model.name === undefined || model.name === model.id ? '' : ` — ${model.name}`
@@ -189,11 +232,11 @@ export class ModelProfileOverlay implements Component {
         : mp.activeModel?.reasoningEffort === undefined
           ? ' (active)'
           : ` (active · ${mp.activeModel.reasoningEffort})`
-      const text = `${index === selected ? '› ' : '  '}${marker}${model.id}${name}${activeTag}`
+      const text = truncateToWidth(`${index === selected ? '› ' : '  '}${marker}${model.id}${name}${activeTag}`, width)
       lines.push(index === selected ? invert(text) : text)
-    })
+    }
     if (models.length === 0) lines.push(muted('No models in this provider’s catalog.'))
-    lines.push(muted('↑↓ select · enter set active model · esc back'))
+    lines.push(truncateToWidth(muted('↑↓/PgUp/PgDn select · enter set active model · esc back'), width))
     return lines
   }
 
@@ -204,12 +247,29 @@ export class ModelProfileOverlay implements Component {
     }
     const row = mp.providers?.find(candidate => candidate.route === picker.route)
     if (row === undefined || row.models.length === 0) return
+    const page = this.viewportRows(2 + (mp.error === undefined ? 0 : 1))
     if (matchesKey(data, Key.up)) {
       this.actions.selectModel(picker.selected - 1)
       return
     }
     if (matchesKey(data, Key.down)) {
       this.actions.selectModel(picker.selected + 1)
+      return
+    }
+    if (matchesKey(data, Key.pageUp)) {
+      this.actions.selectModel(picker.selected - page)
+      return
+    }
+    if (matchesKey(data, Key.pageDown)) {
+      this.actions.selectModel(picker.selected + page)
+      return
+    }
+    if (matchesKey(data, Key.home)) {
+      this.actions.selectModel(0)
+      return
+    }
+    if (matchesKey(data, Key.end)) {
+      this.actions.selectModel(row.models.length - 1)
       return
     }
     if (matchesKey(data, Key.enter)) {
@@ -219,26 +279,32 @@ export class ModelProfileOverlay implements Component {
   }
 
   /** Reasoning-effort pane shown after picking a model that advertises selectable efforts. */
-  private renderEffortPicker(ep: EffortPickerState, mp: ModelProfileOverlayState): string[] {
+  private renderEffortPicker(ep: EffortPickerState, mp: ModelProfileOverlayState, width: number): string[] {
     const rowCount = ep.efforts.length + 1
     const selected = Math.min(ep.selected, rowCount - 1)
     const isSameModel = mp.activeModel?.provider === ep.route && mp.activeModel.model === ep.model
-    const lines: string[] = [bold(secondary(`Reasoning effort for ${ep.route}/${ep.model}`))]
-    if (mp.error !== undefined) lines.push(errorColor(mp.error))
+    const maxRows = this.viewportRows(2 + (mp.error === undefined ? 0 : 1))
+    const { start, end } = scrollWindow(rowCount, selected, this.effortScrollOffset, maxRows)
+    this.effortScrollOffset = start
+    const rangeHint = rowCount > maxRows ? ` (${start + 1}-${end} of ${rowCount})` : ''
+    const lines: string[] = [truncateToWidth(bold(secondary(`Reasoning effort for ${ep.route}/${ep.model}${rangeHint}`)), width)]
+    if (mp.error !== undefined) lines.push(truncateToWidth(errorColor(mp.error), width))
 
     const defaultActive = isSameModel && mp.activeModel?.reasoningEffort === undefined
     const defaultHint = ep.defaultEffort === undefined ? '' : ` (${ep.defaultEffort})`
-    const defaultText = `${selected === 0 ? '› ' : '  '}${defaultActive ? '● ' : '○ '}Default${defaultHint}${defaultActive ? ' (active)' : ''}`
-    lines.push(selected === 0 ? invert(defaultText) : defaultText)
-
-    ep.efforts.forEach((effort, index) => {
-      const rowIndex = index + 1
-      const isActive = isSameModel && mp.activeModel?.reasoningEffort === effort.id
-      const desc = effort.description === undefined ? '' : ` — ${effort.description}`
-      const text = `${rowIndex === selected ? '› ' : '  '}${isActive ? '● ' : '○ '}${effort.name}${desc}${isActive ? ' (active)' : ''}`
-      lines.push(rowIndex === selected ? invert(text) : text)
-    })
-    lines.push(muted('↑↓ select · enter apply · esc back'))
+    const rows: string[] = [
+      truncateToWidth(`${selected === 0 ? '› ' : '  '}${defaultActive ? '● ' : '○ '}Default${defaultHint}${defaultActive ? ' (active)' : ''}`, width),
+      ...ep.efforts.map((effort, index) => {
+        const rowIndex = index + 1
+        const isActive = isSameModel && mp.activeModel?.reasoningEffort === effort.id
+        const desc = effort.description === undefined ? '' : ` — ${effort.description}`
+        return truncateToWidth(`${rowIndex === selected ? '› ' : '  '}${isActive ? '● ' : '○ '}${effort.name}${desc}${isActive ? ' (active)' : ''}`, width)
+      }),
+    ]
+    for (let index = start; index < end; index++) {
+      lines.push(index === selected ? invert(rows[index]) : rows[index])
+    }
+    lines.push(truncateToWidth(muted('↑↓ select · enter apply · esc back'), width))
     return lines
   }
 
@@ -263,7 +329,7 @@ export class ModelProfileOverlay implements Component {
     }
   }
 
-  private renderForm(draft: ProviderDraft, mp: ModelProfileOverlayState): string[] {
+  private renderForm(draft: ProviderDraft, mp: ModelProfileOverlayState, width: number): string[] {
     const textFields = this.textFields(draft)
     const modelsRow = textFields.length
     const saveRow = textFields.length + 1
@@ -285,19 +351,19 @@ export class ModelProfileOverlay implements Component {
           ? 'API key (set — leave blank to keep, ctrl+x to clear)'
           : 'API key',
     }
-    const lines: string[] = [bold(secondary(draft.isNew ? 'Add provider' : `Edit ${draft.displayName || draft.route}`))]
-    if (mp.error !== undefined) lines.push(errorColor(mp.error))
+    const lines: string[] = [truncateToWidth(bold(secondary(draft.isNew ? 'Add provider' : `Edit ${draft.displayName || draft.route}`)), width)]
+    if (mp.error !== undefined) lines.push(truncateToWidth(errorColor(mp.error), width))
     textFields.forEach((field, index) => {
       const isFocused = this.focused === index
       const mask = field === 'apiKey' ? '*' : undefined
       const prefix = `${isFocused ? '› ' : '  '}${labels[field]}: `
-      lines.push(`${prefix}${renderMiniTextField(fieldState[field], isFocused, mask)}`)
+      lines.push(truncateToWidth(`${prefix}${renderMiniTextField(fieldState[field], isFocused, mask)}`, width))
     })
-    const modelsText = `${this.focused === modelsRow ? '› ' : '  '}Models (${this.models.length}) — enter to edit`
+    const modelsText = truncateToWidth(`${this.focused === modelsRow ? '› ' : '  '}Models (${this.models.length}) — enter to edit`, width)
     lines.push(this.focused === modelsRow ? invert(modelsText) : modelsText)
-    const saveText = `${this.focused === saveRow ? '› ' : '  '}${mp.busy ? 'Saving…' : 'Save'}`
+    const saveText = truncateToWidth(`${this.focused === saveRow ? '› ' : '  '}${mp.busy ? 'Saving…' : 'Save'}`, width)
     lines.push(this.focused === saveRow ? invert(saveText) : saveText)
-    lines.push(muted('tab/shift+tab move · enter confirm field / activate row · esc cancel'))
+    lines.push(truncateToWidth(muted('tab/shift+tab move · enter confirm field / activate row · esc cancel'), width))
     return lines
   }
 
@@ -361,26 +427,43 @@ export class ModelProfileOverlay implements Component {
     }
   }
 
-  private renderModelListEditor(mp: ModelProfileOverlayState): string[] {
-    const lines: string[] = [bold(secondary('Models'))]
-    if (mp.error !== undefined) lines.push(errorColor(mp.error))
-    this.models.forEach((model, index) => {
+  private renderModelListEditor(mp: ModelProfileOverlayState, width: number): string[] {
+    const hasDiscovered = mp.discovered !== undefined
+    const fixedChrome = 3 + (mp.error === undefined ? 0 : 1) + (mp.busy ? 1 : 0) + (hasDiscovered ? 1 : 0)
+    const bodyBudget = this.viewportRows(fixedChrome)
+    const discoveredBudget = hasDiscovered && mp.discovered.length > 0
+      ? Math.min(mp.discovered.length, Math.max(2, Math.floor(bodyBudget / 2)))
+      : 0
+    const modelsBudget = Math.max(1, bodyBudget - discoveredBudget)
+    const { start, end } = scrollWindow(this.models.length, this.modelSelected, this.modelEditorScrollOffset, modelsBudget)
+    this.modelEditorScrollOffset = start
+    const rangeHint = this.models.length > modelsBudget ? ` (${start + 1}-${end} of ${this.models.length})` : ''
+
+    const lines: string[] = [truncateToWidth(bold(secondary(`Models${rangeHint}`)), width)]
+    if (mp.error !== undefined) lines.push(truncateToWidth(errorColor(mp.error), width))
+    for (let index = start; index < end; index++) {
+      const model = this.models[index]
       const isSelected = !this.modelInputFocused && index === this.modelSelected
-      const text = `${isSelected ? '› ' : '  '}${model.id}${model.name === undefined ? '' : ` — ${model.name}`}`
+      const text = truncateToWidth(`${isSelected ? '› ' : '  '}${model.id}${model.name === undefined ? '' : ` — ${model.name}`}`, width)
       lines.push(isSelected ? invert(text) : text)
-    })
+    }
     if (this.models.length === 0) lines.push(muted('No models yet.'))
-    lines.push(`${this.modelInputFocused ? '› ' : '  '}Add id: ${renderMiniTextField(this.modelDraftId, this.modelInputFocused)}`)
+    lines.push(truncateToWidth(`${this.modelInputFocused ? '› ' : '  '}Add id: ${renderMiniTextField(this.modelDraftId, this.modelInputFocused)}`, width))
     if (mp.busy) lines.push(muted('Discovering…'))
     if (mp.discovered !== undefined) {
       if (mp.discovered.length === 0) {
         lines.push(muted('No models discovered.'))
       } else {
-        lines.push(muted('Discovered — tab to the id field and type one to adopt it:'))
-        for (const model of mp.discovered) lines.push(muted(`  ${model.id}${model.name === undefined ? '' : ` — ${model.name}`}`))
+        lines.push(truncateToWidth(muted('Discovered — tab to the id field and type one to adopt it:'), width))
+        const maxShown = mp.discovered.length > discoveredBudget ? Math.max(1, discoveredBudget - 1) : mp.discovered.length
+        for (const model of mp.discovered.slice(0, maxShown)) {
+          lines.push(truncateToWidth(muted(`  ${model.id}${model.name === undefined ? '' : ` — ${model.name}`}`), width))
+        }
+        const omitted = mp.discovered.length - maxShown
+        if (omitted > 0) lines.push(muted(`  … +${omitted} more discovered`))
       }
     }
-    lines.push(muted('tab toggle list/input · ↑↓ select · K/J reorder · x remove · g discover · esc back'))
+    lines.push(truncateToWidth(muted('tab toggle list/input · ↑↓ select · K/J reorder · x remove · g discover · esc back'), width))
     return lines
   }
 
