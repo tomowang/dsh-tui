@@ -107,7 +107,7 @@ Any row `--dump-config` prints — the model adapter, tool set, sandbox policy, 
 | `Shift+Tab` | cycle the permission preset (`read-only` / `workspace-write` / `danger-full-access` / `custom`) |
 | `Ctrl+O` | open the Tool Cards overlay; `↑`/`↓` select a card, `Enter`/`Space` expand or collapse, `PgUp`/`PgDn`/`Home`/`End` scroll an expanded card, `Esc`/`q`/`Ctrl+O` close |
 | `!` (on an empty prompt) | enter shell mode: Enter runs the line as a local shell command; `Esc`/backspace-on-empty exits back to normal mode |
-| `@` | open the file-mention dropdown; `↑`/`↓` to move, `Tab`/`Enter` to insert the path, `Esc` to dismiss |
+| `@` | open the file/plugin mention dropdown (`@plugin:` for plugins only); `↑`/`↓` to move, `Tab`/`Enter` to insert, `Esc` to dismiss |
 | `←`/`→` (empty prompt) | with the docked subagent switcher showing, move to the previous/next session (main, then each subagent child) |
 | `Esc` (viewing a subagent, empty prompt) | return to the main transcript |
 | `/resume` (bare) | open the session picker; `↑`/`↓` select, `Enter` resumes the selected session, `Esc`/`q` closes without resuming |

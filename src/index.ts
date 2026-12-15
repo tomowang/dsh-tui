@@ -1376,11 +1376,13 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
       help() {
         const commands = SLASH_COMMANDS.map(c => `  ${c.command.padEnd(SLASH_COMMAND_WIDTH)}  ${c.description}`).join('\n')
         const shortcuts = [
+          '  PgUp/PgDn       scroll the transcript (mouse wheel/trackpad also supported)',
           '  Shift+Tab       cycle the permission preset',
           '  Ctrl+O          open Tool Cards (expand/collapse details)',
           '  !               on an empty prompt, enter shell mode (Enter runs a local command)',
-          '  @               open the file-mention dropdown',
-          '  Ctrl+C, Ctrl+D  cancel a running turn; press twice on an idle empty line to exit',
+          '  @               open the file/plugin mention dropdown (@plugin: for plugins only)',
+          '  ←/→             on an empty prompt with subagents active, switch transcripts (Esc returns)',
+          '  Ctrl+C, Ctrl+D  cancel a running turn or ! shell command; press twice on an idle empty line to exit',
         ].join('\n')
         store.setNotice(`Commands:\n${commands}\n\nShortcuts:\n${shortcuts}`)
       },
