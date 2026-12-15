@@ -2,6 +2,53 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.11.0] - 2026-12-15
+
+### Bug Fixes
+
+- *(plugin)* Align with DSH 0.3.0-rc.2
+- *(plugin)* Scope tool lookups to the active agent
+- *(tui)* Refresh queued approval and question overlays without re-notifying
+- *(tui)* Handle bracketed paste and filter control chars in miniTextField
+- *(tui)* Dispatch prefix and fuzzy matches for parse-ahead slash commands
+- *(plugin)* Cancel and clean up ! shell processes and cap buffered output
+- *(plugin)* Only pass reasoningEffort off on bare /rename when supported
+- *(tui)* Deduplicate subagent events by seq and sanitize incrementally
+- *(tui)* Allow scrolling overflowing /trajectory detail panes
+- *(tui)* Add viewport windowing and scrolling to /resume and /model overlays
+- *(tui)* Wrap and bound overlay content to terminal width and scroll question details
+- *(tui)* Sanitize queued previews and fix status, banner, and CJK table widths
+- *(plugin)* Fix fork boundary indexing, persist update hint, and honor Ctrl+C in prompts
+- *(startup)* List current shipped agent presets in CLI help
+
+### Documentation
+
+- *(tui)* Update command help text, README shortcuts, and DESIGN.md
+- *(tui)* Tidy README and align with latest features
+
+### Features
+
+- *(plugin)* Adopt getProjections and agentPresetSelectable
+- *(startup)* Vendor chat agent preset from DSH 0.3.0-rc.2
+- *(tui)* Add reasoning effort picker and live mid-session model switching
+- *(plugin)* Add /fork session branching command
+- *(tui)* Add fuzzy matching for slash-command completion
+- *(tui)* Add remember toggle for approval-intent questions
+- *(tui)* Add /jobs background-jobs inspector overlay
+- *(tui)* Show system updates, tool deltas, compaction summaries, and retries in transcript and /trajectory
+- *(tui)* Add /copy-id command to copy session id via OSC 52
+- *(tui)* Support clearing API keys and reordering models in /model
+- *(tui)* Add /mcp managed MCP servers inspector overlay
+- *(tui)* Support @-mention autocomplete for installed plugins
+
+### Performance
+
+- *(plugin)* Read cached session titles in /resume picker
+
+### Refactor
+
+- *(tui)* Remove duplicate ResumeOverlayState and unused re-export
+
 ## [0.10.4] - 2026-11-18
 
 ### Bug Fixes
