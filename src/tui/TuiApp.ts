@@ -501,7 +501,7 @@ class TuiApp implements TuiHandle {
         // never reaches a full-screen `showOverlay` panel.
         return undefined
       case 'userQuestion':
-        return new QuestionOverlay(overlay.userQuestion, actions)
+        return new QuestionOverlay(overlay.userQuestion, actions, this.tui)
     }
   }
 

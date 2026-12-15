@@ -6,7 +6,7 @@
  */
 
 import type { Component } from '@earendil-works/pi-tui'
-import { Key, matchesKey } from '@earendil-works/pi-tui'
+import { Key, matchesKey, truncateToWidth, wrapTextWithAnsi } from '@earendil-works/pi-tui'
 import type { TuiActions } from '../actions.js'
 import { theme, fg } from '../theme.js'
 import type { ApprovalPromptState } from './types.js'
@@ -34,17 +34,20 @@ export class ApprovalOverlay implements Component {
 
   invalidate(): void {}
 
-  render(_width: number): string[] {
-    const lines: string[] = [bold(warning('Approval requested'))]
+  render(width: number): string[] {
+    const safeWidth = Math.max(1, width)
+    const lines: string[] = [truncateToWidth(bold(warning('Approval requested')), safeWidth)]
     const idSuffix = this.approval.callId === undefined ? '' : muted(` (${sanitizeTerminalText(this.approval.callId)})`)
-    lines.push(`Tool: ${bold(sanitizeTerminalText(this.approval.toolName))}${idSuffix}`)
-    if (this.approval.reason !== undefined) lines.push(muted(sanitizeTerminalText(this.approval.reason)))
+    lines.push(...wrapTextWithAnsi(`Tool: ${bold(sanitizeTerminalText(this.approval.toolName))}${idSuffix}`, safeWidth))
+    if (this.approval.reason !== undefined) {
+      lines.push(...wrapTextWithAnsi(muted(sanitizeTerminalText(this.approval.reason)), safeWidth))
+    }
     CHOICES.forEach((choice, index) => {
       const color = choice.outcome === 'rejected' ? errorColor : success
-      const text = `${index === this.selected ? '› ' : '  '}${choice.label}`
+      const text = truncateToWidth(`${index === this.selected ? '› ' : '  '}${choice.label}`, safeWidth)
       lines.push(color(index === this.selected ? invert(text) : text))
     })
-    lines.push(muted('↑↓ select · enter confirm · y allow · n/esc reject'))
+    lines.push(truncateToWidth(muted('↑↓ select · enter confirm · y allow · n/esc reject'), safeWidth))
     return lines
   }
 

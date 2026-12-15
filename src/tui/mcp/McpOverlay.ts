@@ -5,7 +5,7 @@
  */
 
 import type { Component, TUI } from '@earendil-works/pi-tui'
-import { Key, matchesKey } from '@earendil-works/pi-tui'
+import { Key, matchesKey, truncateToWidth } from '@earendil-works/pi-tui'
 import type { TuiActions } from '../actions.js'
 import type { TuiStore } from '../store.js'
 import type { McpServerRow, McpServerRowState } from './types.js'
@@ -70,7 +70,8 @@ export class McpOverlay implements Component {
     return Math.max(0, this.rows().length - this.listHeight())
   }
 
-  render(_width: number): string[] {
+  render(width: number): string[] {
+    const safeWidth = Math.max(1, width)
     const rows = this.rows()
     const listHeight = this.listHeight()
     const offset = Math.min(this.scrollOffset, this.maxOffset())
@@ -79,9 +80,9 @@ export class McpOverlay implements Component {
     const failedCount = rows.filter(row => row.state === 'failed').length
     const totalTools = rows.reduce((sum, row) => sum + (row.toolCount ?? 0), 0)
     const lines: string[] = [
-      bold(secondary(
+      truncateToWidth(bold(secondary(
         `MCP servers (${rows.length}) — ${connectedCount} connected (${totalTools} tools)${failedCount === 0 ? '' : `, ${failedCount} failed`}`,
-      )),
+      )), safeWidth),
     ]
     if (rows.length === 0) {
       lines.push(muted('No MCP servers configured.'))
@@ -93,10 +94,10 @@ export class McpOverlay implements Component {
         if (row.toolCount !== undefined) parts.push(`${row.toolCount} tool${row.toolCount === 1 ? '' : 's'}`)
         if (row.detail !== undefined) parts.push(sanitizeTerminalText(row.detail))
         const meta = parts.length === 0 ? '' : muted(` (${parts.join(' · ')})`)
-        lines.push(`${badge} ${name}${meta}`)
+        lines.push(truncateToWidth(`${badge} ${name}${meta}`, safeWidth))
       }
     }
-    lines.push(muted('↑↓ scroll · r refresh · esc close'))
+    lines.push(truncateToWidth(muted('↑↓ scroll · r refresh · esc close'), safeWidth))
     return lines
   }
 

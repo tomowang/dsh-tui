@@ -7,7 +7,7 @@
  */
 
 import type { Component, TUI } from '@earendil-works/pi-tui'
-import { Key, matchesKey } from '@earendil-works/pi-tui'
+import { Key, matchesKey, truncateToWidth, wrapTextWithAnsi } from '@earendil-works/pi-tui'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { formatToolCardDetail, formatToolCardSummary, type RenderOptions } from '../../render.js'
@@ -62,6 +62,7 @@ export class ToolCardsOverlay implements Component {
   private scrollOffset = 0
   private lastRowKey: number | undefined
   private lastOpen = false
+  private lastWidth: number | undefined
 
   constructor(
     private readonly tui: TUI,
@@ -96,7 +97,14 @@ export class ToolCardsOverlay implements Component {
     return Math.max(1, availableRows - chrome)
   }
 
-  render(_width: number): string[] {
+  private wrappedDetailLines(row: ToolCardRow, options: RenderOptions, width: number): string[] {
+    const safeWidth = Math.max(1, width)
+    return detailOf(row, options).flatMap(line => (line === '' ? [''] : wrapTextWithAnsi(line, safeWidth)))
+  }
+
+  render(width: number): string[] {
+    this.lastWidth = width
+    const safeWidth = Math.max(1, width)
     const cards = this.cards()
     const index = cards.length === 0 ? 0 : Math.min(this.selected ?? cards.length - 1, cards.length - 1)
     const row = cards[index]
@@ -113,7 +121,7 @@ export class ToolCardsOverlay implements Component {
     const options: RenderOptions = { replay: false, getTool: this.getTool, getToolCall: this.getToolCall }
     const contentRows = this.contentRows()
     const summary = row === undefined ? undefined : summaryOf(row, options)
-    const detailLines = row === undefined || !open ? undefined : detailOf(row, options)
+    const detailLines = row === undefined || !open ? undefined : this.wrappedDetailLines(row, options, safeWidth)
     const totalDetailLines = detailLines?.length ?? 0
     const maxScrollOffset = Math.max(0, totalDetailLines - contentRows)
     const clampedOffset = Math.min(this.scrollOffset, maxScrollOffset)
@@ -125,18 +133,18 @@ export class ToolCardsOverlay implements Component {
         : ` · lines ${clampedOffset + 1}-${Math.min(totalDetailLines, clampedOffset + contentRows)} of ${totalDetailLines}`
 
     const lines: string[] = [
-      bold(secondary(`Tool Cards${cards.length === 0 ? '' : ` (${index + 1}/${cards.length})`}${open ? scrollHint : ''}`)),
+      truncateToWidth(bold(secondary(`Tool Cards${cards.length === 0 ? '' : ` (${index + 1}/${cards.length})`}${open ? scrollHint : ''}`)), safeWidth),
     ]
     if (row === undefined) {
       lines.push(muted('No tool cards in this session yet.'))
     } else if (open) {
       lines.push(...(visibleDetailLines ?? []))
     } else {
-      lines.push(`▸ ${summary ?? ''}`)
+      lines.push(truncateToWidth(`▸ ${summary ?? ''}`, safeWidth))
     }
     lines.push('')
     lines.push(
-      muted(`↑↓ select · PgUp/PgDn/Home/End scroll · Enter/Space ${open ? 'collapse' : 'expand'} · Ctrl+O/Esc close`),
+      truncateToWidth(muted(`↑↓ select · PgUp/PgDn/Home/End scroll · Enter/Space ${open ? 'collapse' : 'expand'} · Ctrl+O/Esc close`), safeWidth),
     )
     return lines
   }
@@ -174,7 +182,8 @@ export class ToolCardsOverlay implements Component {
     const open = key !== undefined && !this.collapsed.has(key)
     const contentRows = this.contentRows()
     const options: RenderOptions = { replay: false, getTool: this.getTool, getToolCall: this.getToolCall }
-    const detailLines = row === undefined || !open ? undefined : detailOf(row, options)
+    const width = this.lastWidth ?? this.tui.terminal.columns
+    const detailLines = row === undefined || !open ? undefined : this.wrappedDetailLines(row, options, width)
     const maxScrollOffset = Math.max(0, (detailLines?.length ?? 0) - contentRows)
 
     // Every row is expanded by default, so ↑↓ has to stay "move between

@@ -1,15 +1,20 @@
 import { describe, expect, it, vi } from 'vitest'
+import { visibleWidth, type TUI } from '@earendil-works/pi-tui'
 import type { TuiActions } from '../../../src/tui/actions.js'
 import { QuestionOverlay } from '../../../src/tui/interaction/QuestionOverlay.js'
 import type { QuestionPromptState } from '../../../src/tui/interaction/types.js'
 
 const DOWN = '\x1b[B'
 const ENTER = '\r'
+const PG_DOWN = '\x1b[6~'
 
-function makeOverlay(question: QuestionPromptState): { overlay: QuestionOverlay; answerQuestion: ReturnType<typeof vi.fn> } {
+function makeOverlay(
+  question: QuestionPromptState,
+  tui?: TUI,
+): { overlay: QuestionOverlay; answerQuestion: ReturnType<typeof vi.fn> } {
   const answerQuestion = vi.fn()
   const actions = { answerQuestion } as unknown as TuiActions
-  return { overlay: new QuestionOverlay(question, actions), answerQuestion }
+  return { overlay: new QuestionOverlay(question, actions, tui), answerQuestion }
 }
 
 describe('QuestionOverlay remember toggle', () => {
@@ -53,5 +58,35 @@ describe('QuestionOverlay remember toggle', () => {
     overlay.handleInput(DOWN)
     overlay.handleInput(ENTER)
     expect(answerQuestion).toHaveBeenLastCalledWith({ selected: ['Always deny'], custom: undefined })
+  })
+
+  it('wraps long plan details to terminal width and scrolls them with PgDn while keeping options visible', () => {
+    const planLines = Array.from({ length: 30 }, (_, i) => `Step ${i + 1}: implement detailed change across multiple modules`)
+    const tui = { terminal: { rows: 14, columns: 40 } } as unknown as TUI
+    const { overlay } = makeOverlay({
+      header: 'Plan review',
+      question: 'Approve this plan?',
+      detail: planLines.join('\n'),
+      options: [
+        { label: 'Approve', description: 'Begin implementation immediately' },
+        { label: 'Keep planning', description: undefined },
+      ],
+      multiSelect: false,
+      approveLabel: 'Approve',
+      progress: undefined,
+    }, tui)
+
+    const initial = overlay.render(40)
+    for (const line of initial) expect(visibleWidth(line)).toBeLessThanOrEqual(40)
+    expect(initial.some(line => line.includes('Step 1:'))).toBe(true)
+    expect(initial.some(line => line.includes('Approve'))).toBe(true)
+    expect(initial.some(line => /lines 1-\d+ of \d+/.test(line))).toBe(true)
+    expect(overlay.render(80).some(line => line.includes('PgUp/PgDn scroll'))).toBe(true)
+
+    overlay.render(40)
+    overlay.handleInput(PG_DOWN)
+    const scrolled = overlay.render(40)
+    expect(scrolled.some(line => line.includes('Step 1:'))).toBe(false)
+    expect(scrolled.some(line => line.includes('Approve'))).toBe(true)
   })
 })

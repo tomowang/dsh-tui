@@ -9,8 +9,8 @@
  * @module @tomowang/dsh-tui/tui/interaction/QuestionOverlay
  */
 
-import type { Component } from '@earendil-works/pi-tui'
-import { Key, matchesKey } from '@earendil-works/pi-tui'
+import type { Component, TUI } from '@earendil-works/pi-tui'
+import { Key, matchesKey, truncateToWidth, wrapTextWithAnsi } from '@earendil-works/pi-tui'
 import type { TuiActions } from '../actions.js'
 import { theme, fg } from '../theme.js'
 import { emptyMiniTextField, miniTextFieldInput, renderMiniTextField, type MiniTextFieldState } from '../miniTextField.js'
@@ -22,15 +22,8 @@ const secondary = fg(theme.secondary)
 const muted = fg(theme.muted)
 const invert = (s: string): string => `\x1b[7m${s}\x1b[0m`
 
-/** Detail (e.g. a plan-review's plan markdown) line cap. */
-const MAX_DETAIL_LINES = 60
-
-function capDetailLines(detail: string): string[] {
-  const lines = detail.split('\n')
-  if (lines.length <= MAX_DETAIL_LINES) return lines
-  const omitted = lines.length - MAX_DETAIL_LINES
-  return [...lines.slice(0, MAX_DETAIL_LINES), `… +${omitted} more line${omitted === 1 ? '' : 's'}`]
-}
+const DEFAULT_TERMINAL_ROWS = 24
+const DEFAULT_TERMINAL_COLS = 80
 
 export class QuestionOverlay implements Component {
   private cursor = 0
@@ -38,11 +31,14 @@ export class QuestionOverlay implements Component {
   private rememberChecked = false
   private customMode: boolean
   private customField: MiniTextFieldState = emptyMiniTextField()
+  private detailScrollOffset = 0
+  private lastWidth = DEFAULT_TERMINAL_COLS
   private readonly visibleOptions: readonly QuestionPromptState['options'][number][]
 
   constructor(
     private readonly question: QuestionPromptState,
     private readonly actions: TuiActions,
+    private readonly tui?: TUI,
   ) {
     const remember = question.remember
     this.visibleOptions = remember === undefined
@@ -52,6 +48,18 @@ export class QuestionOverlay implements Component {
   }
 
   invalidate(): void {}
+
+  private wrappedDetailLines(width: number): string[] {
+    if (this.question.detail === undefined) return []
+    const clean = sanitizeTerminalText(this.question.detail)
+    return wrapTextWithAnsi(clean, Math.max(1, width))
+  }
+
+  private detailViewportRows(nonDetailLineCount: number): number {
+    const available = Math.max(8, (this.tui?.terminal.rows ?? DEFAULT_TERMINAL_ROWS) - 1)
+    // Reserve 2 blank separator lines around the detail block plus 1 optional range line.
+    return Math.max(3, available - nonDetailLineCount - 3)
+  }
 
   private resolveSelectedLabel(label: string): string {
     const { remember, approveLabel, rejectLabel } = this.question
@@ -75,56 +83,124 @@ export class QuestionOverlay implements Component {
     this.actions.answerQuestion({ selected: [this.resolveSelectedLabel(this.visibleOptions[this.cursor].label)], custom: undefined })
   }
 
-  render(_width: number): string[] {
-    // Model-supplied text: sanitized for display only, since the original
-    // option labels are what `answerQuestion` hands back.
-    const { header, question: text, detail, multiSelect, approveLabel, remember, progress } = this.question
+  private buildNonDetailParts(width: number): { head: string[]; tail: string[]; hasOverflowDetail: (detailTotal: number) => boolean } {
+    const { header, question: text, multiSelect, approveLabel, remember, progress } = this.question
     const options = this.visibleOptions
     const clean = (s: string): string => sanitizeTerminalText(s)
     const otherIndex = options.length
-    const lines: string[] = []
-    lines.push(bold(secondary(`${clean(header ?? 'Question')}${progress === undefined ? '' : ` — ${progress}`}`)))
-    lines.push(clean(text))
-    if (detail !== undefined) {
-      lines.push('')
-      for (const line of capDetailLines(clean(detail))) lines.push(muted(line))
-      lines.push('')
-    }
+    const safeWidth = Math.max(1, width)
+
+    const head: string[] = [
+      truncateToWidth(bold(secondary(`${clean(header ?? 'Question')}${progress === undefined ? '' : ` — ${progress}`}`)), safeWidth),
+      ...wrapTextWithAnsi(clean(text), safeWidth),
+    ]
+    const tail: string[] = []
     options.forEach((option, index) => {
       const isSelected = !this.customMode && this.cursor === index
       const box = multiSelect ? (this.toggled.has(index) ? '[x] ' : '[ ] ') : ''
       const approve = approveLabel === option.label ? ' (approve)' : ''
-      const row = `${isSelected ? '› ' : '  '}${box}${clean(option.label)}${approve}`
-      lines.push(isSelected ? invert(row) : row)
-      if (option.description !== undefined) lines.push(muted(`    ${clean(option.description)}`))
+      const row = truncateToWidth(`${isSelected ? '› ' : '  '}${box}${clean(option.label)}${approve}`, safeWidth)
+      tail.push(isSelected ? invert(row) : row)
+      if (option.description !== undefined) {
+        const descWidth = Math.max(1, safeWidth - 4)
+        for (const descLine of wrapTextWithAnsi(clean(option.description), descWidth)) {
+          tail.push(muted(`    ${descLine}`))
+        }
+      }
     })
     if (options.length > 0) {
       const isSelected = !this.customMode && this.cursor === otherIndex
       const row = `${isSelected ? '› ' : '  '}Other…`
-      lines.push(isSelected ? invert(row) : row)
+      tail.push(isSelected ? invert(row) : row)
     }
     if (remember !== undefined) {
-      lines.push(`  ${this.rememberChecked ? '[x]' : '[ ]'} Remember this decision`)
+      tail.push(`  ${this.rememberChecked ? '[x]' : '[ ]'} Remember this decision`)
     }
     if (this.customMode) {
-      lines.push(`> ${renderMiniTextField(this.customField, true)}`)
+      tail.push(truncateToWidth(`> ${renderMiniTextField(this.customField, true)}`, safeWidth))
     }
+    return {
+      head,
+      tail,
+      hasOverflowDetail: (detailTotal: number) => detailTotal > this.detailViewportRows(head.length + tail.length + 1),
+    }
+  }
+
+  render(width: number): string[] {
+    this.lastWidth = width
+    const { multiSelect, remember } = this.question
+    const options = this.visibleOptions
+    const safeWidth = Math.max(1, width)
+    const { head, tail } = this.buildNonDetailParts(safeWidth)
+    const lines: string[] = [...head]
+
+    let detailOverflowing = false
+    if (this.question.detail !== undefined) {
+      const wrapped = this.wrappedDetailLines(safeWidth)
+      const viewport = this.detailViewportRows(head.length + tail.length + 1)
+      const maxOffset = Math.max(0, wrapped.length - viewport)
+      const offset = Math.max(0, Math.min(this.detailScrollOffset, maxOffset))
+      this.detailScrollOffset = offset
+      detailOverflowing = wrapped.length > viewport
+      const visible = wrapped.slice(offset, offset + viewport)
+      lines.push('')
+      if (detailOverflowing) {
+        lines.push(muted(`lines ${offset + 1}-${offset + visible.length} of ${wrapped.length}`))
+      }
+      for (const line of visible) lines.push(muted(line))
+      lines.push('')
+    }
+
+    lines.push(...tail)
     const hint = [
       multiSelect ? '↑↓ move · space toggle · enter submit' : '↑↓ move · enter select',
+      detailOverflowing ? 'PgUp/PgDn scroll' : '',
       remember === undefined ? '' : 'r remember',
       options.length === 0 ? '' : '"Other…" for free text',
       'esc skip',
     ]
       .filter(s => s !== '')
       .join(' · ')
-    lines.push(muted(hint))
+    lines.push(truncateToWidth(muted(hint), safeWidth))
     return lines
+  }
+
+  private scrollDetail(delta: number): void {
+    if (this.question.detail === undefined) return
+    const width = Math.max(1, this.lastWidth)
+    const { head, tail } = this.buildNonDetailParts(width)
+    const viewport = this.detailViewportRows(head.length + tail.length + 1)
+    const total = this.wrappedDetailLines(width).length
+    const maxOffset = Math.max(0, total - viewport)
+    this.detailScrollOffset = Math.max(0, Math.min(maxOffset, this.detailScrollOffset + delta))
   }
 
   handleInput(data: string): void {
     const { multiSelect, remember } = this.question
     const options = this.visibleOptions
     const otherIndex = options.length
+
+    if (this.question.detail !== undefined) {
+      const width = Math.max(1, this.lastWidth)
+      const { head, tail } = this.buildNonDetailParts(width)
+      const page = this.detailViewportRows(head.length + tail.length + 1)
+      if (matchesKey(data, Key.pageUp)) {
+        this.scrollDetail(-page)
+        return
+      }
+      if (matchesKey(data, Key.pageDown)) {
+        this.scrollDetail(page)
+        return
+      }
+      if (!this.customMode && matchesKey(data, Key.home)) {
+        this.detailScrollOffset = 0
+        return
+      }
+      if (!this.customMode && matchesKey(data, Key.end)) {
+        this.scrollDetail(Number.MAX_SAFE_INTEGER)
+        return
+      }
+    }
 
     if (this.customMode) {
       if (matchesKey(data, Key.escape)) {

@@ -7,7 +7,7 @@
  */
 
 import type { Component, TUI } from '@earendil-works/pi-tui'
-import { Key, matchesKey } from '@earendil-works/pi-tui'
+import { Key, matchesKey, truncateToWidth } from '@earendil-works/pi-tui'
 import type { TuiActions } from '../actions.js'
 import type { PluginRow } from './types.js'
 import { theme, fg } from '../theme.js'
@@ -60,22 +60,23 @@ export class PluginsOverlay implements Component {
     return Math.max(0, this.rows.length - this.listHeight())
   }
 
-  render(_width: number): string[] {
+  render(width: number): string[] {
+    const safeWidth = Math.max(1, width)
     const listHeight = this.listHeight()
     const offset = Math.min(this.scrollOffset, this.maxOffset())
     const windowedRows = this.rows.slice(offset, offset + listHeight)
     const activeCount = this.rows.filter(row => row.state === 'active').length
     const failedCount = this.rows.filter(row => row.state === 'failed').length
     const lines: string[] = [
-      bold(secondary(`Plugins (${this.rows.length}) — ${activeCount} active${failedCount === 0 ? '' : `, ${failedCount} failed`}`)),
+      truncateToWidth(bold(secondary(`Plugins (${this.rows.length}) — ${activeCount} active${failedCount === 0 ? '' : `, ${failedCount} failed`}`)), safeWidth),
     ]
     for (const row of windowedRows) {
       const color = rowColor(row)
       const label = color === undefined ? rowLabel(row).padEnd(8) : color(rowLabel(row).padEnd(8))
       const id = row.disabled ? muted(` ${row.id}`) : ` ${row.id}`
-      lines.push(`${label}${id}${muted(` (${row.name})`)}`)
+      lines.push(truncateToWidth(`${label}${id}${muted(` (${row.name})`)}`, safeWidth))
     }
-    lines.push(muted('↑↓ scroll · esc close'))
+    lines.push(truncateToWidth(muted('↑↓ scroll · esc close'), safeWidth))
     return lines
   }
 

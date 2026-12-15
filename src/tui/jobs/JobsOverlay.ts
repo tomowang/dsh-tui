@@ -5,7 +5,7 @@
  */
 
 import type { Component, TUI } from '@earendil-works/pi-tui'
-import { Key, matchesKey } from '@earendil-works/pi-tui'
+import { Key, matchesKey, truncateToWidth } from '@earendil-works/pi-tui'
 import type { TuiActions } from '../actions.js'
 import type { TuiStore } from '../store.js'
 import type { JobRow, JobRowStatus } from './types.js'
@@ -66,7 +66,8 @@ export class JobsOverlay implements Component {
     return Math.max(0, this.rows().length - this.listHeight())
   }
 
-  render(_width: number): string[] {
+  render(width: number): string[] {
+    const safeWidth = Math.max(1, width)
     const rows = this.rows()
     const listHeight = this.listHeight()
     const offset = Math.min(this.scrollOffset, this.maxOffset())
@@ -74,9 +75,9 @@ export class JobsOverlay implements Component {
     const runningCount = rows.filter(row => row.status === 'running' || row.status === 'stopping').length
     const failedCount = rows.filter(row => row.status === 'failed' || row.status === 'killed').length
     const lines: string[] = [
-      bold(secondary(
+      truncateToWidth(bold(secondary(
         `Background jobs (${rows.length}) — ${runningCount} running${failedCount === 0 ? '' : `, ${failedCount} failed`}`,
-      )),
+      )), safeWidth),
     ]
     if (rows.length === 0) {
       lines.push(muted('No background jobs in this session.'))
@@ -88,10 +89,10 @@ export class JobsOverlay implements Component {
         const duration = formatDuration(row.startedAt, row.finishedAt, now)
         const note = row.progress ?? row.detail
         const notePart = note === undefined ? '' : ` · ${sanitizeTerminalText(note)}`
-        lines.push(`${status} ${label}${muted(` [${row.kind} · ${duration}${notePart}]`)}`)
+        lines.push(truncateToWidth(`${status} ${label}${muted(` [${row.kind} · ${duration}${notePart}]`)}`, safeWidth))
       }
     }
-    lines.push(muted('↑↓ scroll · r refresh · esc close'))
+    lines.push(truncateToWidth(muted('↑↓ scroll · r refresh · esc close'), safeWidth))
     return lines
   }
 
