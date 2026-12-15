@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { TuiActions } from '../../src/tui/actions.js'
-import { matchSlashCommands, parseGoalCommand, parsePlanCommand, parseRenameCommand, parseResumeCommand, runSlashCommand } from '../../src/tui/commands.js'
+import { dispatchSlashInput, matchSlashCommands, parseGoalCommand, parsePlanCommand, parseRenameCommand, parseResumeCommand, runSlashCommand } from '../../src/tui/commands.js'
 
 function stubActions(): TuiActions {
   return {
@@ -320,6 +320,52 @@ describe('runSlashCommand', () => {
   it('does not dispatch /resume — CustomEditor routes it through parseResumeCommand/actions.resume instead', () => {
     const actions = stubActions()
     runSlashCommand('/resume', actions)
+    expect(totalCalls(actions)).toBe(0)
+  })
+})
+
+describe('dispatchSlashInput', () => {
+  it('routes prefix and fuzzy matches for parse-ahead commands to their bare actions instead of dropping them', () => {
+    const planActions = stubActions()
+    expect(dispatchSlashInput('/pla', planActions)).toBe(true)
+    expect(planActions.plan).toHaveBeenCalledWith('')
+    expect(totalCalls(planActions)).toBe(1)
+
+    const goalActions = stubActions()
+    expect(dispatchSlashInput('/go', goalActions)).toBe(true)
+    expect(goalActions.goal).toHaveBeenCalledWith({ kind: 'show' })
+    expect(totalCalls(goalActions)).toBe(1)
+
+    const renameActions = stubActions()
+    expect(dispatchSlashInput('/ren', renameActions)).toBe(true)
+    expect(renameActions.rename).toHaveBeenCalledWith('')
+    expect(totalCalls(renameActions)).toBe(1)
+
+    const resumeActions = stubActions()
+    expect(dispatchSlashInput('/res', resumeActions)).toBe(true)
+    expect(resumeActions.resume).toHaveBeenCalledWith('')
+    expect(totalCalls(resumeActions)).toBe(1)
+  })
+
+  it('dispatches parameterized parse-ahead commands with their arguments', () => {
+    const actions = stubActions()
+    expect(dispatchSlashInput('/plan off', actions)).toBe(true)
+    expect(actions.plan).toHaveBeenCalledWith('off')
+
+    expect(dispatchSlashInput('/goal pause', actions)).toBe(true)
+    expect(actions.goal).toHaveBeenCalledWith({ kind: 'pause' })
+
+    expect(dispatchSlashInput('/rename fix-auth', actions)).toBe(true)
+    expect(actions.rename).toHaveBeenCalledWith('fix-auth')
+
+    expect(dispatchSlashInput('/resume abc123', actions)).toBe(true)
+    expect(actions.resume).toHaveBeenCalledWith('abc123')
+  })
+
+  it('returns false for plain text and unrecognized slash input', () => {
+    const actions = stubActions()
+    expect(dispatchSlashInput('hello world', actions)).toBe(false)
+    expect(dispatchSlashInput('/nope', actions)).toBe(false)
     expect(totalCalls(actions)).toBe(0)
   })
 })

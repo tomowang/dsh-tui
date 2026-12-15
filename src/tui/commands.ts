@@ -216,3 +216,56 @@ export function runSlashCommand(command: string, actions: TuiActions): void {
       return
   }
 }
+
+/**
+ * Parse and dispatch one submitted prompt line if it matches a terminal slash
+ * command — either a free-text parse-ahead command (`/plan`, `/goal`,
+ * `/rename`, `/resume`) or a whitespace-free prefix/fuzzy match via
+ * {@link matchSlashCommands}. Routing prefix/fuzzy matches for the four
+ * parse-ahead commands to their bare-invocation actions ensures inputs like
+ * `/pla`, `/go`, `/ren`, or `/res` never fall into `runSlashCommand`'s
+ * intentional no-op gap.
+ * @returns `true` when dispatched as a slash command; `false` when the caller should send `trimmed` to the agent.
+ */
+export function dispatchSlashInput(trimmed: string, actions: TuiActions): boolean {
+  const planArgs = parsePlanCommand(trimmed)
+  if (planArgs !== undefined) {
+    actions.plan(planArgs)
+    return true
+  }
+  const goalCommand = parseGoalCommand(trimmed)
+  if (goalCommand !== undefined) {
+    actions.goal(goalCommand)
+    return true
+  }
+  const renameTitle = parseRenameCommand(trimmed)
+  if (renameTitle !== undefined) {
+    actions.rename(renameTitle)
+    return true
+  }
+  const resumeSessionId = parseResumeCommand(trimmed)
+  if (resumeSessionId !== undefined) {
+    actions.resume(resumeSessionId)
+    return true
+  }
+  const matches = trimmed.startsWith('/') && !/\s/.test(trimmed) ? matchSlashCommands(trimmed) : []
+  if (matches.length === 0) return false
+  const command = matches[0].command
+  switch (command) {
+    case '/plan':
+      actions.plan('')
+      return true
+    case '/goal':
+      actions.goal({ kind: 'show' })
+      return true
+    case '/rename':
+      actions.rename('')
+      return true
+    case '/resume':
+      actions.resume('')
+      return true
+    default:
+      runSlashCommand(command, actions)
+      return true
+  }
+}

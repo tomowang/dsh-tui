@@ -21,7 +21,7 @@
 import type { AgentStatus } from '@deepseek-ai/dsh-agent'
 import { Editor, Key, matchesKey, type TUI } from '@earendil-works/pi-tui'
 import type { TuiActions } from './actions.js'
-import { matchSlashCommands, parseGoalCommand, parsePlanCommand, parseRenameCommand, parseResumeCommand, runSlashCommand } from './commands.js'
+import { dispatchSlashInput } from './commands.js'
 import { editorTheme, shellModeEditorBorderColor } from './piTheme.js'
 import { PromptAutocompleteProvider, type GetFileCandidates, type GetPluginCandidates } from './promptAutocomplete.js'
 import { theme, fg } from './theme.js'
@@ -119,38 +119,7 @@ export class CustomEditor extends Editor {
       this.actions.runShell(trimmed)
       return
     }
-    // `/plan` takes a free-text argument (a message, or `off`), so it's
-    // parsed ahead of the whitespace-free command matching below.
-    const planArgs = parsePlanCommand(trimmed)
-    if (planArgs !== undefined) {
-      this.actions.plan(planArgs)
-      return
-    }
-    // `/goal` takes a free-text objective (or a control word), so it shares
-    // `/plan`'s parse-ahead shape — a bare `/goal` routes here too, ahead of
-    // the whitespace-free matcher.
-    const goalCommand = parseGoalCommand(trimmed)
-    if (goalCommand !== undefined) {
-      this.actions.goal(goalCommand)
-      return
-    }
-    // `/rename` and `/resume` both take a free-text argument (a title, a
-    // session id), so they share `/plan`'s parse-ahead shape too.
-    const renameTitle = parseRenameCommand(trimmed)
-    if (renameTitle !== undefined) {
-      this.actions.rename(renameTitle)
-      return
-    }
-    const resumeSessionId = parseResumeCommand(trimmed)
-    if (resumeSessionId !== undefined) {
-      this.actions.resume(resumeSessionId)
-      return
-    }
-    const matches = trimmed.startsWith('/') && !/\s/.test(trimmed) ? matchSlashCommands(trimmed) : []
-    if (matches.length > 0) {
-      runSlashCommand(matches[0].command, this.actions)
-      return
-    }
+    if (dispatchSlashInput(trimmed, this.actions)) return
     this.actions.send(trimmed)
   }
 
