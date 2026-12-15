@@ -279,6 +279,8 @@ export class TuiStore {
   private state: TuiState
   private readonly listeners = new Set<Listener>()
   private lastSeq: number
+  /** Highest `seq` seen for the currently viewed subagent child, or `-1` when none/empty (since `seq` can start at `0`). */
+  private lastViewingChildSeq = -1
   // Not part of TuiState: mid-stream assembly state for the in-flight step,
   // rebuilt fresh on every 'start' frame. Streaming no longer rides the
   // durable session log (`assistant/chunk` was removed from `SessionEvent`
@@ -586,6 +588,7 @@ export class TuiStore {
 
   /** Start viewing one child's own transcript in the primary scroll region, replacing whichever (if any) was shown before, to a fresh, loading view. */
   startViewingChild(init: { childId: string; label: string }): void {
+    this.lastViewingChildSeq = -1
     this.set({
       viewingChild: { childId: init.childId, label: init.label, events: [], live: false, busy: true, error: undefined },
     })
@@ -594,18 +597,32 @@ export class TuiStore {
   /** Patch the viewed child's sub-state; a no-op once viewing has stopped. */
   updateViewingChild(patch: Partial<ViewingChildState>): void {
     if (this.state.viewingChild === undefined) return
-    const clean = patch.events === undefined ? patch : { ...patch, events: patch.events.map(event => sanitizeDeep(event)) }
-    this.set({ viewingChild: { ...this.state.viewingChild, ...clean } })
+    if (patch.events !== undefined) {
+      const events = patch.events.map(event => sanitizeDeep(event))
+      this.lastViewingChildSeq = events.at(-1)?.seq ?? -1
+      this.set({ viewingChild: { ...this.state.viewingChild, ...patch, events } })
+      return
+    }
+    this.set({ viewingChild: { ...this.state.viewingChild, ...patch } })
   }
 
-  /** Append one further live event to the viewed child's transcript; a no-op once viewing has moved on (stopped, or switched to a different child). */
-  appendViewingChildEvent(event: SessionEvent): void {
+  /** Append one further live event to the viewed child's transcript, ignoring duplicates/out-of-order seqs and sanitizing only the newly appended event. */
+  appendViewingChildEvent(rawEvent: SessionEvent): void {
     if (this.state.viewingChild === undefined) return
-    this.updateViewingChild({ events: [...this.state.viewingChild.events, event] })
+    if (rawEvent.seq <= this.lastViewingChildSeq) return
+    const event = sanitizeDeep(rawEvent)
+    this.lastViewingChildSeq = event.seq
+    this.set({
+      viewingChild: {
+        ...this.state.viewingChild,
+        events: [...this.state.viewingChild.events, event],
+      },
+    })
   }
 
   /** Stop viewing a child's transcript, restoring the main transcript in the primary scroll region. */
   stopViewingChild(): void {
+    this.lastViewingChildSeq = -1
     this.set({ viewingChild: undefined })
   }
 

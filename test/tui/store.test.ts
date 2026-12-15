@@ -547,3 +547,56 @@ describe('TuiStore overlay state machine', () => {
     }
   })
 })
+
+describe('TuiStore viewingChild stream', () => {
+  it('deduplicates replayed/out-of-order seqs and allows seq 0 on an empty child log', () => {
+    const store = new TuiStore({ events: [] })
+    store.startViewingChild({ childId: 'child-1', label: 'worker' })
+    store.updateViewingChild({ events: [], live: true, busy: false })
+
+    // First event at seq 0 is accepted.
+    store.appendViewingChildEvent(event(0))
+    expect(store.getSnapshot().viewingChild?.events.map(e => e.seq)).toEqual([0])
+
+    // Duplicate/older seq is dropped without notifying subscribers.
+    const listener = vi.fn()
+    store.subscribe(listener)
+    const before = store.getSnapshot()
+    store.appendViewingChildEvent(event(0))
+    expect(store.getSnapshot()).toBe(before)
+    expect(listener).not.toHaveBeenCalled()
+
+    // Seeded snapshot advances the dedupe boundary; only newer events append.
+    store.updateViewingChild({ events: [event(0), event(2)], live: true, busy: false })
+    store.appendViewingChildEvent(event(1))
+    store.appendViewingChildEvent(event(2))
+    store.appendViewingChildEvent(event(3))
+    expect(store.getSnapshot().viewingChild?.events.map(e => e.seq)).toEqual([0, 2, 3])
+  })
+
+  it('sanitizes newly appended child events without re-allocating earlier events', () => {
+    const store = new TuiStore({ events: [] })
+    store.startViewingChild({ childId: 'child-1', label: 'worker' })
+    const initial = event(1)
+    store.updateViewingChild({ events: [initial], live: true, busy: false })
+
+    const firstStored = store.getSnapshot().viewingChild!.events[0]
+    const dirty = {
+      type: 'user/message',
+      seq: 2,
+      time: 0,
+      data: { source: { kind: 'user' }, content: [{ type: 'text', text: '\x1b[31mhi\x1b[0m' }] },
+    } as unknown as SessionEvent
+    store.appendViewingChildEvent(dirty)
+
+    const events = store.getSnapshot().viewingChild!.events
+    expect(events).toHaveLength(2)
+    expect(events[0]).toBe(firstStored)
+    expect((events[1] as unknown as { data: { content: Array<{ text: string }> } }).data.content[0].text).toBe('hi')
+
+    // Switching to another child resets the seq boundary cleanly.
+    store.startViewingChild({ childId: 'child-2', label: 'worker-2' })
+    store.appendViewingChildEvent(event(0))
+    expect(store.getSnapshot().viewingChild?.events.map(e => e.seq)).toEqual([0])
+  })
+})
