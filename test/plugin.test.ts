@@ -139,7 +139,31 @@ describe('DSH release integration', () => {
     expect(stream.mock.calls[0][0]).toMatchObject({
       provider: 'saved-provider', model: 'saved-model', purpose: 'dsh-tui-title', sessionId: 'session-existing',
     })
+    // Non-reasoning model info omits reasoningEffort instead of risking UNSUPPORTED_REASONING_EFFORT.
+    expect(stream.mock.calls[0][0]).not.toHaveProperty('reasoningEffort')
     expect(rename.mock.calls[0][1]).toBe('fix-authentication')
+  })
+
+  it('passes reasoningEffort off on /rename when supported and retries without it on UNSUPPORTED_REASONING_EFFORT', async () => {
+    const { options, stream, resolveModelInfo, rename } = await start('existing')
+    resolveModelInfo.mockResolvedValueOnce({
+      provider: 'saved-provider',
+      model: 'saved-model',
+      reasoning: { efforts: [{ id: 'off', name: 'Off' }, { id: 'high', name: 'High' }] },
+    })
+    options.actions.rename('')
+    await vi.waitFor(() => expect(rename).toHaveBeenCalledTimes(1))
+    expect(stream.mock.calls[0][0]).toMatchObject({ reasoningEffort: 'off' })
+
+    // When resolveModelInfo fails and the adapter rejects 'off', retry once without reasoningEffort.
+    resolveModelInfo.mockRejectedValueOnce(new Error('info unavailable'))
+    stream.mockImplementationOnce(() => {
+      throw Object.assign(new Error('unsupported effort'), { code: 'UNSUPPORTED_REASONING_EFFORT' })
+    })
+    options.actions.rename('')
+    await vi.waitFor(() => expect(rename).toHaveBeenCalledTimes(2))
+    expect(stream.mock.calls[1][0]).toMatchObject({ reasoningEffort: 'off' })
+    expect(stream.mock.calls[2][0]).not.toHaveProperty('reasoningEffort')
   })
 
   it('scopes tool lookups to the active agent and swallows registry-unavailable errors', async () => {

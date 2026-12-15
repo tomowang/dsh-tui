@@ -1028,30 +1028,49 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
     if (llm === undefined) return undefined
     const texts = collectRenameSourceTexts(session.snapshotEvents())
     if (texts.length === 0) return undefined
-    const assembler = new BlockAssembler()
-    for await (const chunk of llm.stream({
-      provider: route.provider,
-      model: route.model,
-      messages: [createUserMessage({
-        content: [{ type: 'text', text: JSON.stringify(texts) }],
-        source: { kind: 'dsh-tui' },
-      })],
-      system: TITLE_GENERATION_SYSTEM_PROMPT,
-      maxTokens: 64,
-      sessionId: session.id,
-      purpose: 'dsh-tui-title',
-      // A reasoning model given a small maxTokens can spend the entire
-      // budget thinking and never reach visible text (verified live against
-      // this deployment's own model, which does exactly that at even 1024
-      // tokens). 'off' is a request the exact model may not support — a
-      // model without it configured throws UNSUPPORTED_REASONING_EFFORT
-      // here, before any network call, caught by this function's own
-      // caller same as every other failure.
-      reasoningEffort: ReasoningEffortId('off'),
-    })) {
-      assembler.push(chunk)
+
+    // A reasoning model given a small maxTokens can spend the entire budget
+    // thinking and never reach visible text. Request `'off'` only when the
+    // model advertises it (or when model info cannot be resolved, with a
+    // retry without `reasoningEffort` on `UNSUPPORTED_REASONING_EFFORT`), so
+    // non-reasoning models and reasoning models without `'off'` don't fail.
+    let tryOffEffort = true
+    try {
+      const info = await llm.resolveModelInfo(route.provider, route.model)
+      const efforts = info.reasoning?.efforts ?? []
+      tryOffEffort = efforts.some(effort => String(effort.id) === 'off')
+    } catch {
+      // Unknown catalog metadata: try `'off'` first and fall back if rejected.
     }
-    const slug = toKebabCase(textOf(assembler.blocks()))
+
+    const runTitleStream = async (disableReasoning: boolean): Promise<string> => {
+      const assembler = new BlockAssembler()
+      for await (const chunk of llm.stream({
+        provider: route.provider,
+        model: route.model,
+        messages: [createUserMessage({
+          content: [{ type: 'text', text: JSON.stringify(texts) }],
+          source: { kind: 'dsh-tui' },
+        })],
+        system: TITLE_GENERATION_SYSTEM_PROMPT,
+        maxTokens: 64,
+        sessionId: session.id,
+        purpose: 'dsh-tui-title',
+        ...(disableReasoning ? { reasoningEffort: ReasoningEffortId('off') } : {}),
+      })) {
+        assembler.push(chunk)
+      }
+      return toKebabCase(textOf(assembler.blocks()))
+    }
+
+    let slug: string
+    try {
+      slug = await runTitleStream(tryOffEffort)
+    } catch (error) {
+      const code = error instanceof Error ? (error as { code?: unknown }).code : undefined
+      if (!tryOffEffort || code !== 'UNSUPPORTED_REASONING_EFFORT') throw error
+      slug = await runTitleStream(false)
+    }
     return slug === '' ? undefined : slug
   }
 
