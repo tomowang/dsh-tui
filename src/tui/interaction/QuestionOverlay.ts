@@ -176,6 +176,10 @@ export class QuestionOverlay implements Component {
   }
 
   handleInput(data: string): void {
+    if (matchesKey(data, Key.ctrl('c'))) {
+      this.actions.cancel()
+      return
+    }
     const { multiSelect, remember } = this.question
     const options = this.visibleOptions
     const otherIndex = options.length

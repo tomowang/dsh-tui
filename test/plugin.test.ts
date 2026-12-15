@@ -4,6 +4,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { MountOptions } from '../src/tui/TuiApp.js'
 import { mountTui, restoreActiveTerminal } from '../src/tui/TuiApp.js'
 import { apply, internals } from '../src/index.js'
+import { checkForUpdate } from '../src/updateCheck.js'
 
 vi.mock('../src/tui/TuiApp.js', () => ({
   mountTui: vi.fn(() => ({ unmount: vi.fn(), waitUntilExit: async () => {} })),
@@ -14,7 +15,7 @@ vi.mock('../src/promptHistory.js', () => ({
   loadPromptHistory: () => [],
   appendPromptHistory: async () => {},
 }))
-vi.mock('../src/updateCheck.js', () => ({ checkForUpdate: async () => undefined }))
+vi.mock('../src/updateCheck.js', () => ({ checkForUpdate: vi.fn(async () => undefined) }))
 
 const originalTty = [process.stdin, process.stdout].map(stream => Object.getOwnPropertyDescriptor(stream, 'isTTY'))
 
@@ -315,5 +316,26 @@ describe('DSH release integration', () => {
     expect(record?.command).toBe('sleep 30')
     expect(record?.exitCode).toBeNull()
     expect(record?.output).toContain('[interrupted]')
+  })
+
+  it('preserves the startup update hint across /clear and computes fork boundaries from array positions', async () => {
+    vi.mocked(checkForUpdate).mockResolvedValueOnce('9.9.9')
+    const { options, agent, forkData } = await start('existing')
+    await vi.waitFor(() => expect(options.store.getSnapshot().updateHint).toBe('9.9.9'))
+
+    // Non-contiguous seqs after turn/end still include trailing metadata seq 12.
+    agent.session.snapshotEvents = () => ([
+      { type: 'user/message', seq: 5, time: 0, data: createUserMessage({ content: [{ type: 'text', text: 'Hi' }], source: { kind: 'user' } }) },
+      { type: 'turn/end', seq: 10, time: 1, data: { turn: 1 } },
+      { type: 'session/title', seq: 12, time: 2, data: { title: 'hi', messageSeqs: [], source: { kind: 'user' } } },
+    ] as never)
+    options.actions.fork()
+    await vi.waitFor(() => expect(forkData).toHaveBeenCalledOnce())
+    expect(forkData).toHaveBeenCalledWith(expect.stringMatching(/^session-/), { at: 12, meta: {} })
+
+    // The newly mounted forked session retains the startup update hint.
+    await vi.waitFor(() => expect(vi.mocked(mountTui)).toHaveBeenCalledTimes(2))
+    const forkedOptions: MountOptions = vi.mocked(mountTui).mock.calls[1][0]
+    expect(forkedOptions.store.getSnapshot().updateHint).toBe('9.9.9')
   })
 })

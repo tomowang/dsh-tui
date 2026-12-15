@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { visibleWidth, type TUI } from '@earendil-works/pi-tui'
 import type { TuiActions } from '../../../src/tui/actions.js'
+import { ApprovalOverlay } from '../../../src/tui/interaction/ApprovalOverlay.js'
 import { QuestionOverlay } from '../../../src/tui/interaction/QuestionOverlay.js'
 import type { QuestionPromptState } from '../../../src/tui/interaction/types.js'
 
@@ -11,10 +12,11 @@ const PG_DOWN = '\x1b[6~'
 function makeOverlay(
   question: QuestionPromptState,
   tui?: TUI,
-): { overlay: QuestionOverlay; answerQuestion: ReturnType<typeof vi.fn> } {
+): { overlay: QuestionOverlay; answerQuestion: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn> } {
   const answerQuestion = vi.fn()
-  const actions = { answerQuestion } as unknown as TuiActions
-  return { overlay: new QuestionOverlay(question, actions, tui), answerQuestion }
+  const cancel = vi.fn()
+  const actions = { answerQuestion, cancel } as unknown as TuiActions
+  return { overlay: new QuestionOverlay(question, actions, tui), answerQuestion, cancel }
 }
 
 describe('QuestionOverlay remember toggle', () => {
@@ -88,5 +90,19 @@ describe('QuestionOverlay remember toggle', () => {
     const scrolled = overlay.render(40)
     expect(scrolled.some(line => line.includes('Step 1:'))).toBe(false)
     expect(scrolled.some(line => line.includes('Approve'))).toBe(true)
+  })
+
+  it('forwards Ctrl+C to actions.cancel in both QuestionOverlay and ApprovalOverlay', () => {
+    const { overlay, cancel } = makeOverlay(approvalQuestion)
+    overlay.handleInput('\x03')
+    expect(cancel).toHaveBeenCalledTimes(1)
+
+    const approvalCancel = vi.fn()
+    const approval = new ApprovalOverlay(
+      { toolName: 'bash', callId: 'call-1', reason: 'run tests' },
+      { cancel: approvalCancel, answerApproval: vi.fn() } as unknown as TuiActions,
+    )
+    approval.handleInput('\x03')
+    expect(approvalCancel).toHaveBeenCalledTimes(1)
   })
 })

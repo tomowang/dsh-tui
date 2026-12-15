@@ -191,10 +191,10 @@ function sessionBlank(session: Session): boolean {
  * boundary selection. Returns `undefined` when no turn has completed yet.
  */
 function latestCompletedPrefixBoundary(events: readonly SessionEvent[]): SessionSeq | undefined {
-  const lastTurnEnd = events.findLast(event => event.type === 'turn/end')
-  if (lastTurnEnd === undefined) return undefined
-  let boundary = lastTurnEnd.seq
-  for (const next of events.slice(boundary + 1)) {
+  const lastTurnEndIndex = events.findLastIndex(event => event.type === 'turn/end')
+  if (lastTurnEndIndex === -1) return undefined
+  let boundary = events[lastTurnEndIndex].seq
+  for (const next of events.slice(lastTurnEndIndex + 1)) {
     if (next.type === 'turn/start' || (next.type === 'user/message' && next.surfaceOp === 'append')
       || next.type === 'agent/inbox/spliced') break
     boundary = next.seq
@@ -1008,6 +1008,9 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
   // just `/clear`.
   const promptHistory: string[] = loadPromptHistory(historyPath)
   lastPersistedLine = promptHistory.at(-1)
+  // Remembered across `/clear`, `/resume`, and `/fork` so a startup update
+  // hint stays visible for the lifetime of the process.
+  let latestAvailableVersion: string | undefined
 
   /**
    * On-demand title generation for bare `/rename`: one auxiliary `ctx.llm`
@@ -1163,6 +1166,7 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
       ...(activeSelection.reasoningEffort === undefined ? {} : { reasoningEffort: String(activeSelection.reasoningEffort) }),
     })
     if (presetNotice !== undefined) store.setNotice(presetNotice)
+    if (latestAvailableVersion !== undefined) store.setUpdateHint(latestAvailableVersion)
 
     /**
      * Refresh the docked agents-strip roster (see `buildAgentsStripText` in
@@ -1945,7 +1949,10 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
   // answerers use, so a `/clear` mid-check still lands the hint on screen.
   void checkForUpdate(readPackageName(), readPackageVersion())
     .then(latest => {
-      if (latest !== undefined) current.store.setUpdateHint(latest)
+      if (latest !== undefined) {
+        latestAvailableVersion = latest
+        current.store.setUpdateHint(latest)
+      }
     })
 
   async function shutdown(): Promise<void> {

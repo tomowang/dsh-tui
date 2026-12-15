@@ -52,6 +52,10 @@ export class ApprovalOverlay implements Component {
   }
 
   handleInput(data: string): void {
+    if (matchesKey(data, Key.ctrl('c'))) {
+      this.actions.cancel()
+      return
+    }
     if (data === 'y') {
       this.actions.answerApproval('allowed-once')
       return
