@@ -7,6 +7,23 @@
  */
 
 import { readFileSync } from 'node:fs'
+import { getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot'
+
+/** Read once per mount, outside the renderer. Missing metadata must not prevent startup. */
+export function readHarnessVersion(): string | undefined {
+  try {
+    return getDshRuntimeVersion()
+  } catch {
+    return undefined
+  }
+}
+
+/** Optional launcher metadata. Never invoke a binary from PATH to paint the banner. */
+export function readHcomVersion(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (env.HCOM_LAUNCHED !== '1' || env.HCOM_TOOL !== 'dsh') return undefined
+  const value = env.HCOM_VERSION
+  return value && value.length <= 64 && /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(value) ? value : undefined
+}
 
 function readPackageJson(): { name: string; version: string } {
   const url = new URL('../package.json', import.meta.url)

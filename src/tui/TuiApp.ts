@@ -53,6 +53,7 @@ import {
 import type { RenderOptions } from '../render.js'
 import { formatEvent, formatPendingToolCalls, formatShellRun, formatShellRunLive, formatStreamingText } from '../render.js'
 import { buildBannerText } from './bannerText.js'
+import { readHarnessVersion, readHcomVersion } from '../version.js'
 import { buildContextLine, buildStatsLine } from './statsFormat.js'
 import { buildAgentsStripText, buildGoalBarText, buildPermissionText, buildQueuedText, buildStatusBarText, buildTerminalTitle, buildUpdateHintText } from './liveText.js'
 import { createTranscriptLine, DynamicText, padTranscriptText } from './text.js'
@@ -302,9 +303,15 @@ class TuiApp implements TuiHandle {
     this.tui = new TuiAltScreen(terminal, true, undefined, { mouse: true })
     this.spinner = new Spinner(this.tui)
 
-    this.documentContainer.addChild(
-      new DynamicText(width => buildBannerText({ version: options.version, provider: options.provider, model: options.model, cwd: options.cwd }, width)),
-    )
+    const banner = {
+      version: options.version,
+      harnessVersion: readHarnessVersion(),
+      hcomVersion: readHcomVersion(),
+      provider: options.provider,
+      model: options.model,
+      cwd: options.cwd,
+    }
+    this.documentContainer.addChild(new DynamicText(width => buildBannerText(banner, width)))
     const transcriptArea = new TranscriptArea(this.documentContainer, store, options.getTool)
     const transcriptScrollView = new ScrollView(transcriptArea, { follow: 'end', primary: true, overscroll: 'chain' })
 
