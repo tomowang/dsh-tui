@@ -42,6 +42,7 @@ The bundle ships the five presets from the `0.3.0-rc.2` Web portal (`standard`, 
 ## Features
 
 ### Transcript & Rendering
+- **Startup banner** — the heading identifies the running DeepSeek Harness version. The TUI package version appears separately, alongside HCOM when a DSH launcher provides `HCOM_VERSION` with `HCOM_LAUNCHED=1` and `HCOM_TOOL=dsh`. Narrow panes split the labels across rows.
 - **Full-screen scrollable viewport** — runs in the terminal's alternate screen buffer with mouse wheel/trackpad and `PageUp`/`PageDown` scrolling, auto-following new output until you scroll up, and flattening the final screenful back into normal scrollback on exit.
 - **Collapsed tool calls & Tool Cards (`Ctrl+O` / `/tools`)** — running tool calls appear as a live spinner line in the dock and settle into a single `✓`/`✖` transcript line; open Tool Cards for full, wrapped, scrollable diffs, reads, search matches, terminal output, and web results.
 - **Compact reasoning display** — shows an animated `✦ thinking` indicator while streaming and a one-line `✦ think · …` summary once settled in the transcript; inspect full reasoning text in `/trajectory`.

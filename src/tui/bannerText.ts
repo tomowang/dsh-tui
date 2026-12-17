@@ -12,6 +12,8 @@ import { theme, fg } from './theme.js'
 
 export interface BannerContent {
   readonly version: string
+  readonly harnessVersion?: string
+  readonly hcomVersion?: string
   readonly provider: string
   readonly model: string
   readonly cwd: string // already `~`-abbreviated by the caller
@@ -54,10 +56,15 @@ function buildLeftColumn(): string[] {
   return LOGO_HALF_BLOCK.map(line => margin + padVisible(line, LOGO_WIDTH) + margin)
 }
 
-function buildInfoRows(content: BannerContent, width: number): string[] {
+function buildInfoRows(content: BannerContent, width: number, separateHost: boolean): string[] {
   const safeWidth = Math.max(1, width)
+  const components = [`TUI v${content.version}`]
+  if (content.hcomVersion) components.push(`HCOM v${content.hcomVersion}`)
+  const joined = components.join(' | ')
+  const versions = visibleWidth(joined) <= safeWidth ? [joined] : components
+  if (separateHost && content.harnessVersion) versions.unshift(`DSH v${content.harnessVersion}`)
   return [
-    bold(primary(truncateToWidth('DeepSeek Harness', safeWidth))),
+    ...versions.map(line => bold(primary(truncateToWidth(line, safeWidth)))),
     '',
     dim(truncateToWidth(`${content.provider}/${content.model}`, safeWidth)),
     dim(truncateToWidth(content.cwd, safeWidth)),
@@ -74,18 +81,21 @@ function buildInfoRows(content: BannerContent, width: number): string[] {
 export function buildBannerText(content: BannerContent, columns: number): string {
   const total = Math.max(12, Math.min(MAX_WIDTH, columns))
   const inner = total - 2
-  const top = topBorder(`dsh-tui v${content.version}`, total)
+  const brand = 'DeepSeek Harness'
+  const title = content.harnessVersion ? `${brand} v${content.harnessVersion}` : brand
+  const separateHost = visibleWidth(title) + 6 > total
+  const top = topBorder(separateHost ? brand : title, total)
   const bottom = `╰${'─'.repeat(inner)}╯`
 
   if (total < MIN_SPLIT_WIDTH) {
     const infoWidth = Math.max(1, inner - 2)
-    const body = buildInfoRows(content, infoWidth).map(line => `│ ${padVisible(line, infoWidth)} │`)
+    const body = buildInfoRows(content, infoWidth, separateHost).map(line => `│ ${padVisible(line, infoWidth)} │`)
     return [top, ...body, bottom].join('\n')
   }
 
   const rightWidth = inner - LEFT_WIDTH - 1
   const left = buildLeftColumn()
-  const right = buildInfoRows(content, rightWidth)
+  const right = buildInfoRows(content, rightWidth, separateHost)
   const height = Math.max(left.length, right.length)
   const leftRows = centerRows(left, height)
   const rightRows = centerRows(right, height)
