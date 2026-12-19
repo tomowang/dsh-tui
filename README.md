@@ -13,7 +13,7 @@ An open-source terminal front door for [DeepSeek Harness](https://github.com/dee
 
 ## Install
 
-Targets [DeepSeek Harness `0.3.0-rc.2`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2) (compatible with `^0.3.0-rc.1`). Requires Node `^24.22.3 || >=26.13.1` and a `DEEPSEEK_API_KEY`.
+Targets [DeepSeek Harness `0.3.0-rc.4`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4) (compatible with `^0.3.0-rc.3`). Requires Node `^24.22.3 || >=26.13.1` and a `DEEPSEEK_API_KEY`.
 
 ```sh
 # 1. Install the dsh launcher
@@ -34,7 +34,7 @@ dsh --profile tui --dump-config                  # inspect the composed plugin t
 
 Any row `--dump-config` prints — model adapters, tools, sandbox policy, or this TUI's own config — can be overridden from the profile's `cordis.patch.yml` without modifying this package.
 
-The bundle ships the five presets from the `0.3.0-rc.2` Web portal (`standard`, `chat`, `ptc`, `minimal`, `cordis`), vendored under [`presets/`](presets/):
+The bundle ships the five presets from the `0.3.0-rc.4` Web portal (`standard`, `chat`, `ptc`, `minimal`, `cordis`), vendored under [`presets/`](presets/):
 - `--agent-preset <id>` applies to fresh sessions only (ignored with `--resume`, and a no-op with a startup notice when `dsh-agent-preset-registry` isn't mounted).
 - `ptc` uses the dedicated PTC tool registry; `standard` and `ptc` include the upstream document tools (`document_*`) backed by the shared Office kit service.
 - `--resume` with no id opens the same interactive session picker as bare `/resume`.

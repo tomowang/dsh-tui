@@ -44,7 +44,7 @@ import type { SettingsPathOp } from '@deepseek-ai/dsh-settings'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { UserQuestionError } from '@deepseek-ai/dsh-user-questions'
-import type { AskUserQuestionAnswer, AskUserQuestionAnswerItem, AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
+import type { AskUserQuestionAnswer, AskUserQuestionAnswerItem, AskUserQuestionItem, AskUserQuestionRequestEvent } from '@deepseek-ai/dsh-user-questions/types'
 // Empty type imports carry the loader Context merge for the mount await,
 // the cmdline Context merge for the appExit host value, and the
 // permission-presets Context merge for ctx.permissionPresets and the
@@ -927,7 +927,7 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
   // registering it costs nothing on a profile that composes none. Always
   // claims the request (never calls `next()`) since this answerer is the
   // interactive channel a deployment would compose it for.
-  ctx.on('user-questions/request', async (request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer> => {
+  ctx.on('user-questions/request', async (request: AskUserQuestionRequestEvent): Promise<AskUserQuestionAnswer> => {
     return new Promise<AskUserQuestionAnswer>((resolve, reject) => {
       if (request.signal?.aborted) {
         reject(new UserQuestionError('ask_user_question was interrupted before the user answered', 'ASK_ABORTED'))
@@ -947,7 +947,7 @@ async function run(ctx: Context, config: Config, io: TuiIo, mounted: { instance?
       }
       request.signal?.addEventListener('abort', fail, { once: true })
 
-      const buildQuestionItem = (question: AskUserQuestionRequest['questions'][number]): PendingInteraction => {
+      const buildQuestionItem = (question: AskUserQuestionItem): PendingInteraction => {
         const item: PendingInteraction = {
           kind: 'question',
           header: question.header,

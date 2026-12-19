@@ -6,6 +6,8 @@ import { applyEntryPatches, parseEntryYaml } from '@deepseek-ai/cordis-plugin-in
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import type { PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { Config as SubagentConfig } from '@deepseek-ai/dsh-tool-subagent'
+import { Config as NativeToolRegistryConfig } from '@deepseek-ai/dsh-tool-registry-native'
+import { Config as WorkingDirectoryContextConfig } from '@deepseek-ai/dsh-working-directory-context'
 
 const require = createRequire(import.meta.url)
 const baseRequire = createRequire(import.meta.resolve('@deepseek-ai/dsh-base'))
@@ -34,10 +36,10 @@ describe('published DSH base bundle compatibility', () => {
   })
 
   it('declares a SemVer range rather than pinning an exact DSH runtime version', () => {
-    expect(manifest.engines?.dsh).toBe('^0.3.0-rc.1')
+    expect(manifest.engines?.dsh).toBe('^0.3.0-rc.3')
     for (const [pkg, range] of Object.entries(manifest.peerDependencies as Record<string, string>)) {
       if (pkg.startsWith('@deepseek-ai/dsh-')) {
-        expect(range, pkg).toBe('^0.3.0-rc.1')
+        expect(range, pkg).toBe('^0.3.0-rc.3')
       }
     }
   })
@@ -59,6 +61,18 @@ describe('published DSH base bundle compatibility', () => {
         if (row.id === 'tool-subagent') {
           expect(config.modelSelection).toBe(true)
           expect(config.modelDiscovery).toBe(true)
+        }
+      }
+      if (row.name === '@deepseek-ai/dsh-tool-registry-native') {
+        const config = NativeToolRegistryConfig(row.config)
+        if (preset.config.id === 'chat') {
+          expect(config.allow).toEqual(['web_search', 'web_fetch'])
+        }
+      }
+      if (row.name === '@deepseek-ai/dsh-working-directory-context') {
+        const config = WorkingDirectoryContextConfig(row.config)
+        if (preset.config.id === 'chat') {
+          expect(config.required).toBe(false)
         }
       }
     }
