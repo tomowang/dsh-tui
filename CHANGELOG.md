@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.11.1] - 2026-12-19
+
+### Bug Fixes
+
+- *(plugin)* Align with DSH 0.3.0-rc.4
+
 ## [0.11.0] - 2026-12-15
 
 ### Bug Fixes
